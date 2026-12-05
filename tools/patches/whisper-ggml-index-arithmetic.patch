@@ -1,0 +1,221 @@
+diff --git a/ggml/src/ggml-backend.cpp b/ggml/src/ggml-backend.cpp
+index b70d0d8..864d8e4 100644
+--- a/ggml/src/ggml-backend.cpp
++++ b/ggml/src/ggml-backend.cpp
+@@ -1259,7 +1259,7 @@ struct ggml_backend_sched {
+
+ #define hash_id(tensor) ggml_hash_find_or_insert(&sched->hash_set, tensor)
+ #define tensor_backend_id(tensor) sched->hv_tensor_backend_ids[hash_id(tensor)]
+-#define tensor_id_copy(id, backend_id, copy_id) sched->hv_tensor_copies[(id) * sched->n_backends * sched->n_copies + (backend_id) * sched->n_copies + (copy_id)]
++#define tensor_id_copy(id, backend_id, copy_id) sched->hv_tensor_copies[((size_t)(id) * sched->n_backends + (backend_id)) * sched->n_copies + (copy_id)]
+ #define tensor_copy(tensor, backend_id, copy_id) tensor_id_copy(hash_id(tensor), backend_id, copy_id)
+
+ static void ggml_backend_sched_split_inputs_grow(struct ggml_backend_sched_split * split) {
+diff --git a/ggml/src/ggml-cpu/ops.cpp b/ggml/src/ggml-cpu/ops.cpp
+index eed5d69..d9d599f 100644
+--- a/ggml/src/ggml-cpu/ops.cpp
++++ b/ggml/src/ggml-cpu/ops.cpp
+@@ -7485,7 +7485,7 @@ static void ggml_compute_forward_conv_transpose_2d_impl(
+     const int ith = params->ith;
+     const int nth = params->nth;
+
+-    const int nsrc = ne10*ne11*ne12*ne13;
++    const int64_t nsrc = ggml_nelements(src1);
+
+     GGML_ASSERT(nb00 == ggml_type_size(src0->type));
+     GGML_ASSERT(nb10 == sizeof(float));
+@@ -7496,13 +7496,13 @@ static void ggml_compute_forward_conv_transpose_2d_impl(
+         // permute source data (src1) from (Sw x Sh x Cin) to (Cin x Sw x Sh), for all batches
+         {
+             float * const wdata = (float *) params->wdata + 0;
+-            for (int i13 = 0; i13 < ne13; i13++) {
++            for (int64_t i13 = 0; i13 < ne13; i13++) {
+                 float * const wdata_b = wdata + i13*ne10*ne11*ne12;
+-                for (int i12 = 0; i12 < ne12; i12++) {
+-                    for (int i11 = 0; i11 < ne11; i11++) {
++                for (int64_t i12 = 0; i12 < ne12; i12++) {
++                    for (int64_t i11 = 0; i11 < ne11; i11++) {
+                         const float * const src = (float *)((char *) src1->data + i13*nb13 + i12*nb12 + i11*nb11);
+                         float * dst_data = wdata_b + i11*ne10*ne12;
+-                        for (int i10 = 0; i10 < ne10; i10++) {
++                        for (int64_t i10 = 0; i10 < ne10; i10++) {
+                             dst_data[i10*ne12 + i12] = src[i10];
+                         }
+                     }
+@@ -7531,31 +7531,31 @@ static void ggml_compute_forward_conv_transpose_2d_impl(
+     }
+     ggml_barrier(params->threadpool);
+
+-    const int32_t stride = ggml_get_op_params_i32(dst, 0);
++    const int64_t stride = ggml_get_op_params_i32(dst, 0);
+
+     // total patches in dst
+-    const int np = ne2;
++    const int64_t np = ne2;
+
+     // patches per thread
+-    const int dp = (np + nth - 1)/nth;
++    const int64_t dp = np / nth + (np % nth != 0);
+
+     // patch range for this thread
+-    const int ip0 = dp*ith;
+-    const int ip1 = MIN(ip0 + dp, np);
++    const int64_t ip0 = dp*ith;
++    const int64_t ip1 = MIN(ip0 + dp, np);
+
+     float * const wdata_src = (float *) params->wdata + 0;
+     kernel_t * const wdata_kernel = (kernel_t *)((char *) params->wdata + nsrc*sizeof(float));
+
+-    for (int i2 = ip0; i2 < ip1; i2++) { // Cout
++    for (int64_t i2 = ip0; i2 < ip1; i2++) { // Cout
+         kernel_t * wdata_kernel_c = wdata_kernel + i2*ne01*ne00*ne03;
+-        for (int i3 = 0; i3 < ne3; i3++) { // batch
++        for (int64_t i3 = 0; i3 < ne3; i3++) { // batch
+             float * dst_data = (float *)((char *) dst->data + i3*nb3 + i2*nb2);
+             float * wdata_src_b = wdata_src + i3*ne10*ne11*ne12;
+-            for (int i11 = 0; i11 < ne11; i11++) {
+-                for (int i10 = 0; i10 < ne10; i10++) {
+-                    const int i1n = i11*ne10*ne12 + i10*ne12;
+-                    for (int i01 = 0; i01 < ne01; i01++) {
+-                        for (int i00 = 0; i00 < ne00; i00++) {
++            for (int64_t i11 = 0; i11 < ne11; i11++) {
++                for (int64_t i10 = 0; i10 < ne10; i10++) {
++                    const int64_t i1n = i11*ne10*ne12 + i10*ne12;
++                    for (int64_t i01 = 0; i01 < ne01; i01++) {
++                        for (int64_t i00 = 0; i00 < ne00; i00++) {
+                             float v = 0;
+                             if constexpr (std::is_same_v<kernel_t, ggml_fp16_t>) {
+                                 ggml_vec_dot_f16_f32(ne03, &v, 0,
+@@ -10128,9 +10128,9 @@ static void ggml_compute_forward_win_part_f32(
+     GGML_TENSOR_LOCALS(int64_t, ne0, src0, ne)
+     GGML_TENSOR_LOCALS(int64_t, ne,  dst,  ne)
+
+-    const int32_t nep0 = ((const int32_t *)(dst->op_params))[0];
+-    const int32_t nep1 = ((const int32_t *)(dst->op_params))[1];
+-    const int32_t w    = ((const int32_t *)(dst->op_params))[2];
++    const int64_t nep0 = ((const int32_t *)(dst->op_params))[0];
++    const int64_t nep1 = ((const int32_t *)(dst->op_params))[1];
++    const int64_t w    = ((const int32_t *)(dst->op_params))[2];
+
+     assert(ne00 == ne0);
+     assert(ne3  == nep0*nep1);
+@@ -10147,11 +10147,11 @@ static void ggml_compute_forward_win_part_f32(
+                         const int64_t i00 = i0;
+
+                         const int64_t i = i3*ne2*ne1*ne0 + i2*ne1*ne0    + i1*ne0   + i0;
+-                        const int64_t j =                  i02*ne01*ne00 + i01*ne00 + i00;
+
+-                        if (py*w + i2 >= ne02 || px*w + i1 >= ne01) {
++                        if (i02 >= ne02 || i01 >= ne01) {
+                             ((float *) dst->data)[i] = 0.0f;
+                         } else {
++                            const int64_t j = i02*ne01*ne00 + i01*ne00 + i00;
+                             ((float *) dst->data)[i] = ((float *) src0->data)[j];
+                         }
+                     }
+diff --git a/ggml/src/ggml-cpu/repack.cpp b/ggml/src/ggml-cpu/repack.cpp
+index 9282ca2..58c37c9 100644
+--- a/ggml/src/ggml-cpu/repack.cpp
++++ b/ggml/src/ggml-cpu/repack.cpp
+@@ -3861,17 +3861,29 @@ static int repack_q1_0_to_q1_0_4_bl(struct ggml_tensor *       t,
+     block_q1_0x4 *     dst = (block_q1_0x4 *) t->data;
+     const block_q1_0 * src = (const block_q1_0 *) data;
+     block_q1_0         dst_tmp[4];
+-    int                nrow    = ggml_nrows(t);
+-    int                nblocks = t->ne[0] / QK1_0;
+-
+-    GGML_ASSERT(data_size == nrow * nblocks * sizeof(block_q1_0));
+
++    GGML_ASSERT(t->ne[0] >= 0 && t->ne[0] % QK1_0 == 0);
+     if (t->ne[1] % nrows_interleaved != 0) {
+         return -1;
+     }
++    if (ggml_is_empty(t)) {
++        GGML_ASSERT(data_size == 0);
++        return 0;
++    }
+
+-    for (int b = 0; b < nrow; b += nrows_interleaved) {
+-        for (int64_t x = 0; x < nblocks; x++) {
++    const uint64_t nblocks = t->ne[0] / QK1_0;
++    GGML_ASSERT(nblocks <= data_size / sizeof(block_q1_0));
++    const size_t row_bytes = nblocks * sizeof(block_q1_0);
++    size_t expected_size = row_bytes;
++    for (int dim = 1; dim < GGML_MAX_DIMS; ++dim) {
++        GGML_ASSERT(t->ne[dim] > 0 && expected_size <= data_size / (uint64_t)t->ne[dim]);
++        expected_size *= (size_t)t->ne[dim];
++    }
++    GGML_ASSERT(expected_size == data_size);
++
++    const size_t nrow = data_size / row_bytes;
++    for (size_t b = 0; b < nrow; b += nrows_interleaved) {
++        for (size_t x = 0; x < nblocks; x++) {
+             for (int i = 0; i < nrows_interleaved; i++) {
+                 dst_tmp[i] = src[x + i * nblocks];
+             }
+diff --git a/ggml/src/ggml-cpu/spacemit/ime.cpp b/ggml/src/ggml-cpu/spacemit/ime.cpp
+index dc51ad0..d82c795 100644
+--- a/ggml/src/ggml-cpu/spacemit/ime.cpp
++++ b/ggml/src/ggml-cpu/spacemit/ime.cpp
+@@ -835,18 +835,17 @@ template <typename BLOC_TYPE, int64_t INTER_SIZE, int64_t NB_COLS> class tensor_
+                                                                 (src0_cur_end - src0_cur_start) * row_stride_b);
+                 }
+
+-                int ir1 = src1_cur_start;
++                int64_t ir1 = src1_cur_start;
+
+-                if (extra_tcm_buffer_size >= nbw1 && extra_tcm_buffer != nullptr) {
+-                    int64_t quant_a_tile_size = extra_tcm_buffer_size / nbw1;
++                if (nbw1 > 0 && extra_tcm_buffer_size >= nbw1 && extra_tcm_buffer != nullptr) {
+                     do {
+-                        quant_a_tile_size = MIN(quant_a_tile_size, src1_cur_end - ir1);
++                        const int64_t tile_rows = std::min<uint64_t>(extra_tcm_buffer_size / nbw1, src1_cur_end - ir1);
+
+                         uint8_t * quant_a_tile_buffer = reinterpret_cast<uint8_t *>(extra_tcm_buffer);
+
+-                        int iir1 = ir1;
+-                        for (; iir1 < (ir1 + quant_a_tile_size); ++iir1) {
+-                            mmid_row_mapping row_mapping = MMID_MATRIX_ROW(cur_a, iir1);
++                        int64_t row = 0;
++                        for (; row < tile_rows; ++row) {
++                            mmid_row_mapping row_mapping = MMID_MATRIX_ROW(cur_a, ir1 + row);
+
+                             const int id = row_mapping.i1;  // selected expert index
+
+@@ -859,12 +858,12 @@ template <typename BLOC_TYPE, int64_t INTER_SIZE, int64_t NB_COLS> class tensor_
+                         }
+
+                         quant_a_tile_buffer = reinterpret_cast<uint8_t *>(extra_tcm_buffer);
+-                        iir1                = ir1;
++                        row                 = 0;
+
+                         if (moe_gemm_kernel_m2 != nullptr) {
+-                            for (; iir1 < (ir1 + quant_a_tile_size - 1); iir1 += 2, quant_a_tile_buffer += 2 * nbw1) {
+-                                mmid_row_mapping row_mapping_0 = MMID_MATRIX_ROW(cur_a, iir1);
+-                                mmid_row_mapping row_mapping_1 = MMID_MATRIX_ROW(cur_a, iir1 + 1);
++                            for (; tile_rows - row >= 2; row += 2, quant_a_tile_buffer += 2 * nbw1) {
++                                mmid_row_mapping row_mapping_0 = MMID_MATRIX_ROW(cur_a, ir1 + row);
++                                mmid_row_mapping row_mapping_1 = MMID_MATRIX_ROW(cur_a, ir1 + row + 1);
+
+                                 src_workspaces[0] = quant_a_tile_buffer;
+                                 src_workspaces[1] = quant_a_tile_buffer + nbw1;
+@@ -881,8 +880,8 @@ template <typename BLOC_TYPE, int64_t INTER_SIZE, int64_t NB_COLS> class tensor_
+                             }
+                         }
+
+-                        for (; iir1 < (ir1 + quant_a_tile_size); iir1++, quant_a_tile_buffer += nbw1) {
+-                            mmid_row_mapping row_mapping_0 = MMID_MATRIX_ROW(cur_a, iir1);
++                        for (; row < tile_rows; ++row, quant_a_tile_buffer += nbw1) {
++                            mmid_row_mapping row_mapping_0 = MMID_MATRIX_ROW(cur_a, ir1 + row);
+
+                             gemm_kernel(
+                                 b_blk_len, quant_a_tile_buffer, src0_cur, b_col_zp,
+@@ -891,7 +890,7 @@ template <typename BLOC_TYPE, int64_t INTER_SIZE, int64_t NB_COLS> class tensor_
+                                 1, src0_cur_end - src0_cur_start, b_k_blks, ne01);
+                         }
+
+-                        ir1 += quant_a_tile_size;
++                        ir1 += tile_rows;
+                     } while (ir1 < src1_cur_end);
+                 } else {
+                     if (moe_gemm_kernel_m2 != nullptr) {

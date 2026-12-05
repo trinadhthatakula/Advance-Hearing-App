@@ -3861,17 +3861,29 @@ static int repack_q1_0_to_q1_0_4_bl(struct ggml_tensor *       t,
     block_q1_0x4 *     dst = (block_q1_0x4 *) t->data;
     const block_q1_0 * src = (const block_q1_0 *) data;
     block_q1_0         dst_tmp[4];
-    int                nrow    = ggml_nrows(t);
-    int                nblocks = t->ne[0] / QK1_0;
 
-    GGML_ASSERT(data_size == nrow * nblocks * sizeof(block_q1_0));
-
+    GGML_ASSERT(t->ne[0] >= 0 && t->ne[0] % QK1_0 == 0);
     if (t->ne[1] % nrows_interleaved != 0) {
         return -1;
     }
+    if (ggml_is_empty(t)) {
+        GGML_ASSERT(data_size == 0);
+        return 0;
+    }
 
-    for (int b = 0; b < nrow; b += nrows_interleaved) {
-        for (int64_t x = 0; x < nblocks; x++) {
+    const uint64_t nblocks = t->ne[0] / QK1_0;
+    GGML_ASSERT(nblocks <= data_size / sizeof(block_q1_0));
+    const size_t row_bytes = nblocks * sizeof(block_q1_0);
+    size_t expected_size = row_bytes;
+    for (int dim = 1; dim < GGML_MAX_DIMS; ++dim) {
+        GGML_ASSERT(t->ne[dim] > 0 && expected_size <= data_size / (uint64_t)t->ne[dim]);
+        expected_size *= (size_t)t->ne[dim];
+    }
+    GGML_ASSERT(expected_size == data_size);
+
+    const size_t nrow = data_size / row_bytes;
+    for (size_t b = 0; b < nrow; b += nrows_interleaved) {
+        for (size_t x = 0; x < nblocks; x++) {
             for (int i = 0; i < nrows_interleaved; i++) {
                 dst_tmp[i] = src[x + i * nblocks];
             }

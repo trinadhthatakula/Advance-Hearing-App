@@ -7485,7 +7485,7 @@ static void ggml_compute_forward_conv_transpose_2d_impl(
     const int ith = params->ith;
     const int nth = params->nth;
 
-    const int nsrc = ne10*ne11*ne12*ne13;
+    const int64_t nsrc = ggml_nelements(src1);
 
     GGML_ASSERT(nb00 == ggml_type_size(src0->type));
     GGML_ASSERT(nb10 == sizeof(float));
@@ -7496,13 +7496,13 @@ static void ggml_compute_forward_conv_transpose_2d_impl(
         // permute source data (src1) from (Sw x Sh x Cin) to (Cin x Sw x Sh), for all batches
         {
             float * const wdata = (float *) params->wdata + 0;
-            for (int i13 = 0; i13 < ne13; i13++) {
+            for (int64_t i13 = 0; i13 < ne13; i13++) {
                 float * const wdata_b = wdata + i13*ne10*ne11*ne12;
-                for (int i12 = 0; i12 < ne12; i12++) {
-                    for (int i11 = 0; i11 < ne11; i11++) {
+                for (int64_t i12 = 0; i12 < ne12; i12++) {
+                    for (int64_t i11 = 0; i11 < ne11; i11++) {
                         const float * const src = (float *)((char *) src1->data + i13*nb13 + i12*nb12 + i11*nb11);
                         float * dst_data = wdata_b + i11*ne10*ne12;
-                        for (int i10 = 0; i10 < ne10; i10++) {
+                        for (int64_t i10 = 0; i10 < ne10; i10++) {
                             dst_data[i10*ne12 + i12] = src[i10];
                         }
                     }
@@ -7531,31 +7531,31 @@ static void ggml_compute_forward_conv_transpose_2d_impl(
     }
     ggml_barrier(params->threadpool);
 
-    const int32_t stride = ggml_get_op_params_i32(dst, 0);
+    const int64_t stride = ggml_get_op_params_i32(dst, 0);
 
     // total patches in dst
-    const int np = ne2;
+    const int64_t np = ne2;
 
     // patches per thread
-    const int dp = (np + nth - 1)/nth;
+    const int64_t dp = np / nth + (np % nth != 0);
 
     // patch range for this thread
-    const int ip0 = dp*ith;
-    const int ip1 = MIN(ip0 + dp, np);
+    const int64_t ip0 = dp*ith;
+    const int64_t ip1 = MIN(ip0 + dp, np);
 
     float * const wdata_src = (float *) params->wdata + 0;
     kernel_t * const wdata_kernel = (kernel_t *)((char *) params->wdata + nsrc*sizeof(float));
 
-    for (int i2 = ip0; i2 < ip1; i2++) { // Cout
+    for (int64_t i2 = ip0; i2 < ip1; i2++) { // Cout
         kernel_t * wdata_kernel_c = wdata_kernel + i2*ne01*ne00*ne03;
-        for (int i3 = 0; i3 < ne3; i3++) { // batch
+        for (int64_t i3 = 0; i3 < ne3; i3++) { // batch
             float * dst_data = (float *)((char *) dst->data + i3*nb3 + i2*nb2);
             float * wdata_src_b = wdata_src + i3*ne10*ne11*ne12;
-            for (int i11 = 0; i11 < ne11; i11++) {
-                for (int i10 = 0; i10 < ne10; i10++) {
-                    const int i1n = i11*ne10*ne12 + i10*ne12;
-                    for (int i01 = 0; i01 < ne01; i01++) {
-                        for (int i00 = 0; i00 < ne00; i00++) {
+            for (int64_t i11 = 0; i11 < ne11; i11++) {
+                for (int64_t i10 = 0; i10 < ne10; i10++) {
+                    const int64_t i1n = i11*ne10*ne12 + i10*ne12;
+                    for (int64_t i01 = 0; i01 < ne01; i01++) {
+                        for (int64_t i00 = 0; i00 < ne00; i00++) {
                             float v = 0;
                             if constexpr (std::is_same_v<kernel_t, ggml_fp16_t>) {
                                 ggml_vec_dot_f16_f32(ne03, &v, 0,
@@ -10128,9 +10128,9 @@ static void ggml_compute_forward_win_part_f32(
     GGML_TENSOR_LOCALS(int64_t, ne0, src0, ne)
     GGML_TENSOR_LOCALS(int64_t, ne,  dst,  ne)
 
-    const int32_t nep0 = ((const int32_t *)(dst->op_params))[0];
-    const int32_t nep1 = ((const int32_t *)(dst->op_params))[1];
-    const int32_t w    = ((const int32_t *)(dst->op_params))[2];
+    const int64_t nep0 = ((const int32_t *)(dst->op_params))[0];
+    const int64_t nep1 = ((const int32_t *)(dst->op_params))[1];
+    const int64_t w    = ((const int32_t *)(dst->op_params))[2];
 
     assert(ne00 == ne0);
     assert(ne3  == nep0*nep1);
@@ -10147,11 +10147,11 @@ static void ggml_compute_forward_win_part_f32(
                         const int64_t i00 = i0;
 
                         const int64_t i = i3*ne2*ne1*ne0 + i2*ne1*ne0    + i1*ne0   + i0;
-                        const int64_t j =                  i02*ne01*ne00 + i01*ne00 + i00;
 
-                        if (py*w + i2 >= ne02 || px*w + i1 >= ne01) {
+                        if (i02 >= ne02 || i01 >= ne01) {
                             ((float *) dst->data)[i] = 0.0f;
                         } else {
+                            const int64_t j = i02*ne01*ne00 + i01*ne00 + i00;
                             ((float *) dst->data)[i] = ((float *) src0->data)[j];
                         }
                     }

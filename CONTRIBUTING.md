@@ -18,4 +18,6 @@ For dependency upgrades, run `python3 update_dependencies.py --dry-run` to previ
 
 Explain the user-visible change and list the checks you ran. Include a screenshot for interface changes when it helps reviewers verify the result. Use sample data in screenshots of captions or history.
 
+GitHub reviews dependency changes and runs CodeQL and Android Lint on pull requests. For release pull requests to `prod`, dependency review must pass. CodeQL errors and new security alerts rated High or Critical block the merge. Pushes to `dev` and `prod` also submit the resolved Gradle dependencies to GitHub’s dependency graph.
+
 Advance Hearing is distributed under the upstream BSD 3-Clause license, copyright © 2025 Thivyan Pillay. Preserve the copyright notice, license conditions, and disclaimer when redistributing the project. Bundled components retain their own notices. [Project license](LICENSE) · [RNNoise license](app/src/main/cpp/enhance/rnnoise/COPYING) · [whisper.cpp license](app/src/main/cpp/whisper/LICENSE)

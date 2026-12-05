@@ -835,18 +835,17 @@ template <typename BLOC_TYPE, int64_t INTER_SIZE, int64_t NB_COLS> class tensor_
                                                                 (src0_cur_end - src0_cur_start) * row_stride_b);
                 }
 
-                int ir1 = src1_cur_start;
+                int64_t ir1 = src1_cur_start;
 
-                if (extra_tcm_buffer_size >= nbw1 && extra_tcm_buffer != nullptr) {
-                    int64_t quant_a_tile_size = extra_tcm_buffer_size / nbw1;
+                if (nbw1 > 0 && extra_tcm_buffer_size >= nbw1 && extra_tcm_buffer != nullptr) {
                     do {
-                        quant_a_tile_size = MIN(quant_a_tile_size, src1_cur_end - ir1);
+                        const int64_t tile_rows = std::min<uint64_t>(extra_tcm_buffer_size / nbw1, src1_cur_end - ir1);
 
                         uint8_t * quant_a_tile_buffer = reinterpret_cast<uint8_t *>(extra_tcm_buffer);
 
-                        int iir1 = ir1;
-                        for (; iir1 < (ir1 + quant_a_tile_size); ++iir1) {
-                            mmid_row_mapping row_mapping = MMID_MATRIX_ROW(cur_a, iir1);
+                        int64_t row = 0;
+                        for (; row < tile_rows; ++row) {
+                            mmid_row_mapping row_mapping = MMID_MATRIX_ROW(cur_a, ir1 + row);
 
                             const int id = row_mapping.i1;  // selected expert index
 
@@ -859,12 +858,12 @@ template <typename BLOC_TYPE, int64_t INTER_SIZE, int64_t NB_COLS> class tensor_
                         }
 
                         quant_a_tile_buffer = reinterpret_cast<uint8_t *>(extra_tcm_buffer);
-                        iir1                = ir1;
+                        row                 = 0;
 
                         if (moe_gemm_kernel_m2 != nullptr) {
-                            for (; iir1 < (ir1 + quant_a_tile_size - 1); iir1 += 2, quant_a_tile_buffer += 2 * nbw1) {
-                                mmid_row_mapping row_mapping_0 = MMID_MATRIX_ROW(cur_a, iir1);
-                                mmid_row_mapping row_mapping_1 = MMID_MATRIX_ROW(cur_a, iir1 + 1);
+                            for (; tile_rows - row >= 2; row += 2, quant_a_tile_buffer += 2 * nbw1) {
+                                mmid_row_mapping row_mapping_0 = MMID_MATRIX_ROW(cur_a, ir1 + row);
+                                mmid_row_mapping row_mapping_1 = MMID_MATRIX_ROW(cur_a, ir1 + row + 1);
 
                                 src_workspaces[0] = quant_a_tile_buffer;
                                 src_workspaces[1] = quant_a_tile_buffer + nbw1;
@@ -881,8 +880,8 @@ template <typename BLOC_TYPE, int64_t INTER_SIZE, int64_t NB_COLS> class tensor_
                             }
                         }
 
-                        for (; iir1 < (ir1 + quant_a_tile_size); iir1++, quant_a_tile_buffer += nbw1) {
-                            mmid_row_mapping row_mapping_0 = MMID_MATRIX_ROW(cur_a, iir1);
+                        for (; row < tile_rows; ++row, quant_a_tile_buffer += nbw1) {
+                            mmid_row_mapping row_mapping_0 = MMID_MATRIX_ROW(cur_a, ir1 + row);
 
                             gemm_kernel(
                                 b_blk_len, quant_a_tile_buffer, src0_cur, b_col_zp,
@@ -891,7 +890,7 @@ template <typename BLOC_TYPE, int64_t INTER_SIZE, int64_t NB_COLS> class tensor_
                                 1, src0_cur_end - src0_cur_start, b_k_blks, ne01);
                         }
 
-                        ir1 += quant_a_tile_size;
+                        ir1 += tile_rows;
                     } while (ir1 < src1_cur_end);
                 } else {
                     if (moe_gemm_kernel_m2 != nullptr) {
