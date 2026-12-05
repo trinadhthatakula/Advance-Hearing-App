@@ -59,14 +59,38 @@ configure<ApplicationExtension> {
                 arguments("-DANDROID_STL=c++_shared")
             }
         }
+    }
 
-        ndk {
-            abiFilters += listOf("arm64-v8a", "x86_64")
+    splits.abi {
+        isEnable = true
+        reset()
+        include("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
+        isUniversalApk = false
+    }
+
+    signingConfigs {
+        val signingFile = rootProject.file("keystore.properties")
+        if (signingFile.isFile) {
+            val values = Properties().apply { signingFile.inputStream().use(::load) }
+            val keys = listOf("storeFile", "storePassword", "keyAlias", "keyPassword")
+            val missing = keys.filter { values.getProperty(it).isNullOrBlank() }
+            if (missing.size < keys.size) {
+                require(missing.isEmpty()) {
+                    "Fill in the missing keystore.properties fields: ${missing.joinToString()}"
+                }
+                create("release") {
+                    storeFile = rootProject.file(values.getProperty("storeFile"))
+                    storePassword = values.getProperty("storePassword")
+                    keyAlias = values.getProperty("keyAlias")
+                    keyPassword = values.getProperty("keyPassword")
+                }
+            }
         }
     }
 
     buildTypes {
         release {
+            signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
@@ -75,6 +99,7 @@ configure<ApplicationExtension> {
         }
         create("beta") {
             initWith(getByName("release"))
+            signingConfig = null
             matchingFallbacks += "release"
             // For builds from the BETA branch
             buildConfigField("String", "BUILD_STATUS", "\"Pre-Release\"")
@@ -82,8 +107,8 @@ configure<ApplicationExtension> {
     }
 
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_11
-        targetCompatibility = JavaVersion.VERSION_11
+        sourceCompatibility = JavaVersion.VERSION_21
+        targetCompatibility = JavaVersion.VERSION_21
     }
 
     buildFeatures {

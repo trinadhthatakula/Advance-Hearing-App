@@ -16,32 +16,73 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <time.h>
 #include <vector>
 
+#include "../wav_file.h"
 #include "../dsp/speech_chain.h"
 #include "../enhance/audio_enhancer.h"
 
+// Resolve each component relative to an open directory, without following symlinks.
+static FILE *openTestWav(std::filesystem::path path, bool output) {
+    if (path.is_absolute()) {
+        std::error_code error;
+        const auto cwd = std::filesystem::current_path(error);
+        if (error) return nullptr;
+        path = path.lexically_relative(cwd);
+    }
+    const auto name = path.filename();
+    if (name.empty() || name == "." || name == "..") return nullptr;
+    int directory = open(".", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (directory < 0) return nullptr;
+    for (const auto &part : path.parent_path()) {
+        if (part == ".") continue;
+        const int next = part == ".." ? -1 :
+                openat(directory, part.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+        close(directory);
+        if (next < 0) return nullptr;
+        directory = next;
+    }
+    FILE *file = nullptr;
+    if (output) {
+        file = openPrivateWavAt(directory, name.c_str());
+    } else {
+        const int fd = openat(directory, name.c_str(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+        if (fd >= 0) {
+            struct stat info{};
+            if (fstat(fd, &info) == 0 && S_ISREG(info.st_mode)) file = fdopen(fd, "rb");
+            if (!file) close(fd);
+        }
+    }
+    close(directory);
+    return file;
+}
+
 static bool readWav(const char *path, std::vector<float> &out, uint32_t &rate) {
-    FILE *f = fopen(path, "rb");
+    FILE *f = openTestWav(path, false);
     if (!f) return false;
     std::vector<uint8_t> buf;
     uint8_t tmp[65536];
     size_t got;
     while ((got = fread(tmp, 1, sizeof(tmp), f)) > 0) buf.insert(buf.end(), tmp, tmp + got);
+    const bool readOk = !ferror(f);
     fclose(f);
-    if (buf.size() < 44 || memcmp(buf.data(), "RIFF", 4) != 0) return false;
+    if (!readOk || buf.size() < 44 || memcmp(buf.data(), "RIFF", 4) != 0) return false;
     uint16_t channels = 1, bits = 16;
     size_t pos = 12;
     while (pos + 8 <= buf.size()) {
         uint32_t size;
         memcpy(&size, &buf[pos + 4], 4);
+        const size_t remaining = buf.size() - pos - 8;
+        if (size > remaining) return false;
         if (memcmp(&buf[pos], "fmt ", 4) == 0) {
+            if (size < 16) return false;
             memcpy(&channels, &buf[pos + 10], 2);
             memcpy(&rate, &buf[pos + 12], 4);
             memcpy(&bits, &buf[pos + 22], 2);
         } else if (memcmp(&buf[pos], "data", 4) == 0) {
-            if (bits != 16) return false;
+            if (bits != 16 || channels == 0) return false;
             size_t n = std::min<size_t>(size, buf.size() - pos - 8) / (2 * channels);
             out.resize(n);
             for (size_t i = 0; i < n; ++i) {
@@ -51,13 +92,13 @@ static bool readWav(const char *path, std::vector<float> &out, uint32_t &rate) {
             }
             return true;
         }
-        pos += 8 + size + (size & 1);
+        pos += 8 + static_cast<size_t>(size) + (size & 1);
     }
     return false;
 }
 
-static bool writeWav(const char *path, const std::vector<float> &x, uint32_t rate) {
-    FILE *f = fopen(path, "wb");
+static bool writeWav(const std::string &path, const std::vector<float> &x, uint32_t rate) {
+    FILE *f = openTestWav(path, true);
     if (!f) return false;
     uint32_t dataBytes = static_cast<uint32_t>(x.size() * 2);
     uint32_t riff = 36 + dataBytes, fmtSize = 16, byteRate = rate * 2;
@@ -71,8 +112,8 @@ static bool writeWav(const char *path, const std::vector<float> &x, uint32_t rat
         int16_t s = static_cast<int16_t>(std::lrint(std::clamp(v, -1.0f, 1.0f) * 32767.0f));
         fwrite(&s, 2, 1, f);
     }
-    fclose(f);
-    return true;
+    const bool writeOk = !ferror(f);
+    return fclose(f) == 0 && writeOk;
 }
 
 int main(int argc, char **argv) {
@@ -87,6 +128,7 @@ int main(int argc, char **argv) {
     const float ownVoice = argc > 7 ? static_cast<float>(atof(argv[7])) : 0.0f;
     const bool async = argc > 8 && atoi(argv[8]) != 0;
 
+    if (block <= 0) return 2;
     std::vector<float> in;
     uint32_t rate = 0;
     if (!readWav(argv[1], in, rate)) { fprintf(stderr, "cannot read %s\n", argv[1]); return 1; }
@@ -125,10 +167,13 @@ int main(int argc, char **argv) {
         for (int i = 0; i < n; ++i) peak = std::max(peak, std::fabs(outL[pos + i]));
     }
 
-    char path[1024];
-    snprintf(path, sizeof(path), "%s_out.wav", argv[2]); writeWav(path, outL, rate);
-    snprintf(path, sizeof(path), "%s_dry.wav", argv[2]); writeWav(path, dry, rate);
-    snprintf(path, sizeof(path), "%s_wet.wav", argv[2]); writeWav(path, wet, rate);
+    const std::string prefix(argv[2]);
+    if (!writeWav(prefix + "_out.wav", outL, rate) ||
+        !writeWav(prefix + "_dry.wav", dry, rate) ||
+        !writeWav(prefix + "_wet.wav", wet, rate)) {
+        fprintf(stderr, "cannot write output WAV files in the working directory\n");
+        return 1;
+    }
 
     printf("frames=%zu block=%d latencyFrames=%d neural=%d async=%d denoiserMissedFrames=%lld\n",
            total, block, enhancer.latencyFrames(),

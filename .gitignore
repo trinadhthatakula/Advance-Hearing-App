@@ -20,6 +20,8 @@ local.properties
 /.idea/
 *.apk
 *.jks
+*.keystore
+/keystore.properties
 release/
 
 # Research, learning, and agent workspace files (kept in Advance-Hearing-App-research)

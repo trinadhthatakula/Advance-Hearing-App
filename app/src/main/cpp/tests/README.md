@@ -40,7 +40,8 @@ adb pull /data/local/tmp/harkdsp/<each *_out.wav, *_dry.wav, *_wet.wav> <dir>/
 adb shell rm -rf /data/local/tmp/harkdsp
 ```
 Arguments: input, output prefix, noise suppression 0..1, dynamics 0..1, boost in dB, block
-size in frames. (In Git Bash prefix adb commands with `MSYS_NO_PATHCONV=1`.)
+size in frames. Input and output files must be in the current working directory or its subdirectories.
+The harness writes owner-only WAV files and rejects symlinks and parent-directory traversal. (In Git Bash prefix adb commands with `MSYS_NO_PATHCONV=1`.)
 
 ## Measure
 ```

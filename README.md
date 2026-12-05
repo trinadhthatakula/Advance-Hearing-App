@@ -12,7 +12,7 @@
 
 <p align="center">
   <img alt="Android 9+" src="https://img.shields.io/badge/Android-9%2B_(API_28)-3ddc84?style=for-the-badge&logo=android&logoColor=white">
-  <img alt="arm64-v8a and x86_64" src="https://img.shields.io/badge/ABI-arm64--v8a%20%7C%20x86__64-555?style=for-the-badge">
+  <img alt="32-bit and 64-bit ARM and x86" src="https://img.shields.io/badge/ABI-ARM%20%7C%20ARM64%20%7C%20x86%20%7C%20x86__64-555?style=for-the-badge">
   <img alt="Kotlin and C++" src="https://img.shields.io/badge/Kotlin_%2B_C%2B%2B-Compose_%2B_Oboe-7f52ff?style=for-the-badge&logo=kotlin&logoColor=white">
   <img alt="BSD 3-Clause licence" src="https://img.shields.io/badge/License-BSD_3--Clause-4caf50?style=for-the-badge">
 </p>
@@ -44,10 +44,20 @@ DataStore and whisper.cpp captions. Changed or added here:
 | 1.3.0 | separate microphone and output device routing, to stop howling |
 | 1.4.0 | audit fixes measured on a phone: delay-matched noise removal on its own thread, new compression, own-voice reduction, output safety, offline test harness |
 | 1.5.0 | Shared microphone and output pickers, grouped audio controls, improved recording export and caption history, and x86_64 support |
+| 1.5.1 | Per-architecture APKs, 32-bit ARM and x86 support, and security fixes for native audio, captions and build dependencies |
 
 ## Get it
 
-**Advance Hearing v1.5.0** runs on Android 9 or newer and includes both `arm64-v8a` and `x86_64` in one APK. [Download the signed APK](https://github.com/trinadhthatakula/Advance-Hearing-App/releases/download/v1.5.0/AdvanceHearing-v1.5.0.apk) · [Release notes](https://github.com/trinadhthatakula/Advance-Hearing-App/releases/tag/v1.5.0)
+Advance Hearing requires Android 9 or newer. Starting with v1.5.1, choose the APK that matches your device from the [fork’s releases](https://github.com/trinadhthatakula/Advance-Hearing-App/releases). Most recent Android phones use `arm64-v8a`. To check a connected device, run `adb shell getprop ro.product.cpu.abi` and choose the APK with that value in its filename.
+
+| Device architecture | APK suffix |
+|---|---|
+| 64-bit ARM | `-arm64-v8a.apk` |
+| 32-bit ARM | `-armeabi-v7a.apk` |
+| 64-bit Intel or AMD | `-x86_64.apk` |
+| 32-bit Intel or AMD | `-x86.apk` |
+
+**v1.5.0** includes both `arm64-v8a` and `x86_64` in one APK. [Download the signed APK](https://github.com/trinadhthatakula/Advance-Hearing-App/releases/download/v1.5.0/AdvanceHearing-v1.5.0.apk) · [Release notes](https://github.com/trinadhthatakula/Advance-Hearing-App/releases/tag/v1.5.0)
 
 **Moving from an upstream build?** This fork uses the same Android package name and a different signing key. Android requires a fresh install when switching from an upstream APK. Export any recordings and save any captions you want to keep before uninstalling the old app. Uninstalling removes the app’s private data.
 
