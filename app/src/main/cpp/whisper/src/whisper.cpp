@@ -1,5 +1,5 @@
 #include "whisper.h"
-#include "mel-buffer.h"
+#include "float-buffer.h"
 #include "whisper-arch.h"
 #include "whisper-logging.h"
 
@@ -1592,7 +1592,7 @@ static bool whisper_model_load(struct whisper_model_loader * loader, whisper_con
         read_safe(loader, filters.n_fft);
 
         if (filters.n_mel != model.hparams.n_mels || filters.n_fft != 1 + (WHISPER_N_FFT / 2) ||
-                !resize_mel_buffer(filters.data, filters.n_mel, filters.n_fft)) {
+                !resize_float_buffer(filters.data, filters.n_mel, filters.n_fft)) {
             return false;
         }
         loader->read(loader->context, filters.data.data(), filters.data.size() * sizeof(float));
@@ -3015,12 +3015,13 @@ static bool whisper_decode_internal(
         }
     }
 
-    logits_out.resize(n_tokens*n_vocab);
+    if (!resize_float_buffer(logits_out, n_tokens, n_vocab)) return false;
     for (int i = 0; i < n_tokens; i++) {
         if (batch.logits[i] == 0) {
             continue;
         }
-        ggml_backend_tensor_get(logits, logits_out.data() + (n_vocab*i), sizeof(float)*(n_vocab*i), sizeof(float)*n_vocab);
+        const size_t offset = static_cast<size_t>(i) * n_vocab;
+        ggml_backend_tensor_get(logits, logits_out.data() + offset, offset * sizeof(float), n_vocab * sizeof(float));
     }
 
     if (batch.n_tokens > 1) {
@@ -3280,7 +3281,7 @@ static bool log_mel_spectrogram(
     mel.n_len     = (samples_padded.size() - frame_size) / frame_step;
     // Calculate semi-padded sample length to ensure compatibility
     mel.n_len_org = 1 + (n_samples + stage_2_pad - frame_size) / frame_step;
-    if (!resize_mel_buffer(mel.data, mel.n_len, mel.n_mel)) {
+    if (!resize_float_buffer(mel.data, mel.n_len, mel.n_mel)) {
         return false;
     }
 
@@ -3576,7 +3577,10 @@ struct whisper_state * whisper_init_state(whisper_context * ctx) {
         WHISPER_LOG_INFO("%s: ANEForge encoder loaded\n", __func__);
     }
 
-    state->logits.reserve(ctx->vocab.n_vocab * ctx->model.hparams.n_text_ctx);
+    if (!reserve_float_buffer(state->logits, ctx->model.hparams.n_text_ctx, ctx->vocab.n_vocab)) {
+        whisper_free_state(state);
+        return nullptr;
+    }
 
     state->batch = whisper_batch_init(ctx->model.hparams.n_text_ctx, WHISPER_MAX_DECODERS);
 
@@ -4045,7 +4049,7 @@ int whisper_set_mel_with_state(
         return -1;
     }
 
-    if ((n_len > 0 && data == nullptr) || !resize_mel_buffer(state->mel.data, n_len, n_mel)) {
+    if ((n_len > 0 && data == nullptr) || !resize_float_buffer(state->mel.data, n_len, n_mel)) {
         return -1;
     }
     if (!state->mel.data.empty()) {

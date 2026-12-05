@@ -14,7 +14,7 @@ from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parents[1]
 NATIVE = ROOT / "app/src/main/cpp"
-GGML_PATCH = ROOT / "tools/patches/whisper-ggml-index-arithmetic.patch"
+PATCHES = ROOT / "tools/patches"
 
 
 def revision(repo, release):
@@ -86,14 +86,14 @@ def model_data(stage, archive):
         raise ValueError("Incomplete RNNoise model archive")
 
 
-def patch_whisper(stage):
+def apply_vendor_patch(stage, patch):
     cmd = ["git", "apply", "--directory", stage.relative_to(ROOT).as_posix()]
     # A later upstream release may already include the complete fix.
-    if subprocess.run([*cmd, "--reverse", "--check", str(GGML_PATCH)],
+    if subprocess.run([*cmd, "--reverse", "--check", str(patch)],
                       cwd=ROOT, capture_output=True).returncode == 0:
         return
     # Apply to the staged snapshot so a conflict leaves the current sources intact.
-    subprocess.run([*cmd, str(GGML_PATCH)], cwd=ROOT, check=True)
+    subprocess.run([*cmd, str(patch)], cwd=ROOT, check=True)
 
 
 def update(repo, dest, release, dry_run):
@@ -128,9 +128,10 @@ def update(repo, dest, release, dry_run):
             for name in ("LICENSE", "src/whisper.cpp", "ggml/src/ggml-cpu/CMakeLists.txt"):
                 if not (stage / name).is_file():
                     raise ValueError(f"Missing whisper.cpp source {name}")
-            patch_whisper(stage)
+            apply_vendor_patch(stage, PATCHES / "whisper-ggml-index-arithmetic.patch")
         else:
             model_data(stage, work / "model.tar.gz")
+            apply_vendor_patch(stage, PATCHES / "rnnoise-weight-sizes.patch")
         (stage / "UPSTREAM").write_text(marker)
         backup = work / "previous"
         if dest.exists():

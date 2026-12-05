@@ -1,5 +1,5 @@
 #include "parakeet.h"
-#include "mel-buffer.h"
+#include "float-buffer.h"
 #include "parakeet-arch.h"
 
 #include "ggml.h"
@@ -1104,7 +1104,7 @@ static bool parakeet_model_load(struct parakeet_model_loader * loader, parakeet_
         read_safe(loader, filters.n_fb);
 
         if (filters.n_mel != model.hparams.n_mels || filters.n_fb != 1 + (model.hparams.n_fft / 2) ||
-                !resize_mel_buffer(filters.data, filters.n_mel, filters.n_fb)) {
+                !resize_float_buffer(filters.data, filters.n_mel, filters.n_fb)) {
             return false;
         }
         loader->read(loader->context, filters.data.data(), filters.data.size() * sizeof(float));
@@ -2033,26 +2033,28 @@ static bool parakeet_encode_internal(
     // set attention mask
     {
         struct ggml_tensor * attn_mask = ggml_graph_get_tensor(gf, "attn_mask");
-        const int n_q = attn_mask->ne[1];
-        const int n_k = attn_mask->ne[0];
+        const int64_t n_q = attn_mask->ne[1];
+        const int64_t n_k = attn_mask->ne[0];
 
         const int32_t subsampl_factor = pctx.model.hparams.subsampling_factor;
-        const int n_tokens_real = (pstate.mel.n_len_org + subsampl_factor - 1) / subsampl_factor;
+        if (subsampl_factor <= 0) return false;
+        const int64_t n_tokens_real = (static_cast<int64_t>(pstate.mel.n_len_org) + subsampl_factor - 1) / subsampl_factor;
 
-        std::vector<float> mask_data(n_q * n_k);
+        std::vector<float> mask_data;
+        if (!resize_float_buffer(mask_data, n_q, n_k)) return false;
         const float mask_value = -1e30f;
 
         if (n_k == n_q) {   // full attention
-            for (int q = 0; q < n_q; ++q) {
-                for (int k = 0; k < n_k; ++k) {
+            for (int64_t q = 0; q < n_q; ++q) {
+                for (int64_t k = 0; k < n_k; ++k) {
                     mask_data[q * n_k + k] = (k >= n_tokens_real) ? mask_value : 0.0f;
                 }
             }
         } else {            // local attention
-            const int att_left = n_k / 2;
-            for (int q = 0; q < n_q; ++q) {
-                for (int k = 0; k < n_k; ++k) {
-                    const int key = q - att_left + k;
+            const int64_t att_left = n_k / 2;
+            for (int64_t q = 0; q < n_q; ++q) {
+                for (int64_t k = 0; k < n_k; ++k) {
+                    const int64_t key = q - att_left + k;
                     mask_data[q * n_k + k] = (key >= 0 && key < n_tokens_real) ? 0.0f : mask_value;
                 }
             }
@@ -2062,14 +2064,15 @@ static bool parakeet_encode_internal(
 
     // set local attention skew mask
     if (struct ggml_tensor * local_mask = ggml_graph_get_tensor(gf, "local_mask")) {
-        const int n_k = local_mask->ne[0];
-        const int n_q = local_mask->ne[1];
+        const int64_t n_k = local_mask->ne[0];
+        const int64_t n_q = local_mask->ne[1];
 
-        std::vector<float> mask_data(n_q * n_k);
-        const int window_size = n_k - n_q + 1;
-        for (int q = 0; q < n_q; ++q) {
-            for (int k = 0; k < n_k; ++k) {
-                const int rel = k - q;
+        std::vector<float> mask_data;
+        if (!resize_float_buffer(mask_data, n_q, n_k)) return false;
+        const int64_t window_size = n_k - n_q + 1;
+        for (int64_t q = 0; q < n_q; ++q) {
+            for (int64_t k = 0; k < n_k; ++k) {
+                const int64_t rel = k - q;
                 mask_data[q * n_k + k] = (rel >= 0 && rel < window_size) ? 1.0f : 0.0f;
             }
         }
@@ -2407,13 +2410,14 @@ static bool parakeet_joint(
 
     }
 
-    const int n_logits = hparams.n_vocab + hparams.n_tdt_durations + 1; // one for the blank token
-    logits_out.resize(n_tokens * n_logits);
+    const int64_t n_logits = static_cast<int64_t>(hparams.n_vocab) + hparams.n_tdt_durations + 1; // one for the blank token
+    if (!resize_float_buffer(logits_out, n_tokens, n_logits)) return false;
     for (int i = 0; i < n_tokens; i++) {
         if (batch.logits[i] == 0) {
             continue;
         }
-        ggml_backend_tensor_get(logits, logits_out.data() + (n_logits*i), sizeof(float)*(n_logits*i), sizeof(float)*n_logits);
+        const size_t offset = static_cast<size_t>(i) * n_logits;
+        ggml_backend_tensor_get(logits, logits_out.data() + offset, offset * sizeof(float), n_logits * sizeof(float));
     }
 
     if (batch.n_tokens == 1) {
@@ -2846,7 +2850,7 @@ static bool log_mel_spectrogram(
     mel.n_mel = n_mel;
     mel.n_len = (samples_padded.size() - frame_size) / frame_step + 1;
     mel.n_len_org = mel.n_len;
-    if (!resize_mel_buffer(mel.data, mel.n_len, mel.n_mel)) {
+    if (!resize_float_buffer(mel.data, mel.n_len, mel.n_mel)) {
         return false;
     }
 
@@ -2975,7 +2979,10 @@ struct parakeet_state * parakeet_init_state(parakeet_context * ctx) {
 
     const int batch_size = ctx->model.hparams.n_audio_ctx;
 
-    state->logits.reserve(ctx->vocab.n_vocab * batch_size);
+    if (!reserve_float_buffer(state->logits, batch_size, ctx->vocab.n_vocab)) {
+        parakeet_free_state(state);
+        return nullptr;
+    }
 
     state->batch = parakeet_batch_init(batch_size);
 
@@ -3314,7 +3321,7 @@ int parakeet_set_mel_with_state(
         return -1;
     }
 
-    if ((n_len > 0 && data == nullptr) || !resize_mel_buffer(state->mel.data, n_len, n_mel)) {
+    if ((n_len > 0 && data == nullptr) || !resize_float_buffer(state->mel.data, n_len, n_mel)) {
         return -1;
     }
     if (!state->mel.data.empty()) {

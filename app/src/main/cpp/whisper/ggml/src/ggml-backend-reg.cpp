@@ -488,14 +488,9 @@ static ggml_backend_reg_t ggml_backend_load_best(const char * name, bool silent,
 #ifdef GGML_BACKEND_DIR
         search_paths.push_back(fs::u8path(GGML_BACKEND_DIR));
 #endif
-        // default search paths: executable directory, current directory
-        search_paths.push_back(get_executable_path());
-        std::error_code cwd_ec;
-        const fs::path cwd = fs::current_path(cwd_ec);
-        if (cwd_ec) {
-            GGML_LOG_DEBUG("%s: failed to get current directory: %s\n", __func__, cwd_ec.message().c_str());
-        } else {
-            search_paths.push_back(cwd);
+        const auto executable_dir = get_executable_path();
+        if (executable_dir.is_absolute()) {
+            search_paths.push_back(executable_dir);
         }
     } else {
         search_paths.push_back(fs::u8path(user_search_path));
@@ -591,9 +586,5 @@ void ggml_backend_load_all_from_path(const char * dir_path) {
     ggml_backend_load_best("musa",     silent, dir_path);
     ggml_backend_load_best("openvino", silent, dir_path);
     ggml_backend_load_best("cpu",      silent, dir_path);
-    // check the environment variable GGML_BACKEND_PATH to load an out-of-tree backend
-    const char * backend_path = std::getenv("GGML_BACKEND_PATH");
-    if (backend_path) {
-        ggml_backend_load(backend_path);
-    }
+    // Out-of-tree plugins must be requested explicitly with ggml_backend_load().
 }

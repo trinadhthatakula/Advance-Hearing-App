@@ -72,13 +72,6 @@ struct whisper_vitisai_context * whisper_vitisai_init(const char * path_model) {
     auto * ctx = new whisper_vitisai_context;
     ctx->model_path = path_model;
 
-    // Override the model path with the environment variable if it is set
-    if (const char * env_model_path = std::getenv("OVERRIDE_VITISAI_MODEL_PATH")) {
-        if (env_model_path[0] != '\0') {
-            ctx->model_path = env_model_path;
-        }
-    }
-
     // Step 1: Set up the model
     flexmlrt::client::Options options;
     options.modelPath = ctx->model_path;

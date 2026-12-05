@@ -1,6 +1,8 @@
 #ifndef HARK_WAV_RECORDER_H
 #define HARK_WAV_RECORDER_H
 
+#include "wav_file.h"
+
 #include <atomic>
 #include <thread>
 #include <chrono>
@@ -20,7 +22,7 @@ public:
 
     bool start(const char *path, uint32_t rate) {
         if (running_.load()) return false;
-        file_ = fopen(path, "wb");
+        file_ = openPrivateWavAt(AT_FDCWD, path);
         if (!file_) return false;
         rate_ = rate;
         dataBytes_ = 0;

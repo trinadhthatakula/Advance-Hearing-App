@@ -1,3 +1,36 @@
+diff --git a/ggml/src/ggml-backend-reg.cpp b/ggml/src/ggml-backend-reg.cpp
+index c3bc926..965c594 100644
+--- a/ggml/src/ggml-backend-reg.cpp
++++ b/ggml/src/ggml-backend-reg.cpp
+@@ -488,14 +488,9 @@ static ggml_backend_reg_t ggml_backend_load_best(const char * name, bool silent,
+ #ifdef GGML_BACKEND_DIR
+         search_paths.push_back(fs::u8path(GGML_BACKEND_DIR));
+ #endif
+-        // default search paths: executable directory, current directory
+-        search_paths.push_back(get_executable_path());
+-        std::error_code cwd_ec;
+-        const fs::path cwd = fs::current_path(cwd_ec);
+-        if (cwd_ec) {
+-            GGML_LOG_DEBUG("%s: failed to get current directory: %s\n", __func__, cwd_ec.message().c_str());
+-        } else {
+-            search_paths.push_back(cwd);
++        const auto executable_dir = get_executable_path();
++        if (executable_dir.is_absolute()) {
++            search_paths.push_back(executable_dir);
+         }
+     } else {
+         search_paths.push_back(fs::u8path(user_search_path));
+@@ -591,9 +586,5 @@ void ggml_backend_load_all_from_path(const char * dir_path) {
+     ggml_backend_load_best("musa",     silent, dir_path);
+     ggml_backend_load_best("openvino", silent, dir_path);
+     ggml_backend_load_best("cpu",      silent, dir_path);
+-    // check the environment variable GGML_BACKEND_PATH to load an out-of-tree backend
+-    const char * backend_path = std::getenv("GGML_BACKEND_PATH");
+-    if (backend_path) {
+-        ggml_backend_load(backend_path);
+-    }
++    // Out-of-tree plugins must be requested explicitly with ggml_backend_load().
+ }
 diff --git a/ggml/src/ggml-backend.cpp b/ggml/src/ggml-backend.cpp
 index b70d0d8..864d8e4 100644
 --- a/ggml/src/ggml-backend.cpp
@@ -1367,31 +1400,47 @@ index 1fca258..44f061b 100644
      ggml_set_op_params(result, params, sizeof(params));
 
      result->op     = GGML_OP_WIN_PART;
-diff --git a/src/mel-buffer.h b/src/mel-buffer.h
+diff --git a/src/float-buffer.h b/src/float-buffer.h
 new file mode 100644
-index 0000000..17de558
+index 0000000..bb6cbd1
 --- /dev/null
-+++ b/src/mel-buffer.h
-@@ -0,0 +1,12 @@
++++ b/src/float-buffer.h
+@@ -0,0 +1,28 @@
 +#pragma once
 +
 +#include <cstddef>
++#include <cstdint>
 +#include <vector>
 +
-+static inline bool resize_mel_buffer(std::vector<float> & data, int rows, int columns) {
-+    if (rows < 0 || columns <= 0 || static_cast<std::size_t>(rows) > data.max_size() / columns) {
++static inline bool float_buffer_count(const std::vector<float> & data, int64_t rows, int64_t columns, size_t & count) {
++    if (rows < 0 || columns <= 0 || static_cast<uint64_t>(columns) > data.max_size() ||
++            static_cast<uint64_t>(rows) > data.max_size() / static_cast<size_t>(columns)) {
 +        return false;
 +    }
-+    data.resize(static_cast<std::size_t>(rows) * columns);
++    count = static_cast<size_t>(rows) * static_cast<size_t>(columns);
++    return true;
++}
++
++static inline bool resize_float_buffer(std::vector<float> & data, int64_t rows, int64_t columns) {
++    size_t count;
++    if (!float_buffer_count(data, rows, columns, count)) return false;
++    data.resize(count);
++    return true;
++}
++
++static inline bool reserve_float_buffer(std::vector<float> & data, int64_t rows, int64_t columns) {
++    size_t count;
++    if (!float_buffer_count(data, rows, columns, count)) return false;
++    data.reserve(count);
 +    return true;
 +}
 diff --git a/src/parakeet.cpp b/src/parakeet.cpp
-index 50dd657..2e484bd 100644
+index 50dd657..93734e3 100644
 --- a/src/parakeet.cpp
 +++ b/src/parakeet.cpp
 @@ -1,4 +1,5 @@
  #include "parakeet.h"
-+#include "mel-buffer.h"
++#include "float-buffer.h"
  #include "parakeet-arch.h"
 
  #include "ggml.h"
@@ -1401,7 +1450,7 @@ index 50dd657..2e484bd 100644
 
 -        filters.data.resize(filters.n_mel * filters.n_fb);
 +        if (filters.n_mel != model.hparams.n_mels || filters.n_fb != 1 + (model.hparams.n_fft / 2) ||
-+                !resize_mel_buffer(filters.data, filters.n_mel, filters.n_fb)) {
++                !resize_float_buffer(filters.data, filters.n_mel, filters.n_fb)) {
 +            return false;
 +        }
          loader->read(loader->context, filters.data.data(), filters.data.size() * sizeof(float));
@@ -1444,7 +1493,88 @@ index 50dd657..2e484bd 100644
 
          ggml_backend_tensor_set(mel, pstate.inp_mel.data(), 0, ggml_nelements(mel)*sizeof(float));
      }
-@@ -2492,8 +2505,9 @@ static parakeet_token_data create_token_data(
+@@ -2020,26 +2033,28 @@ static bool parakeet_encode_internal(
+     // set attention mask
+     {
+         struct ggml_tensor * attn_mask = ggml_graph_get_tensor(gf, "attn_mask");
+-        const int n_q = attn_mask->ne[1];
+-        const int n_k = attn_mask->ne[0];
++        const int64_t n_q = attn_mask->ne[1];
++        const int64_t n_k = attn_mask->ne[0];
+
+         const int32_t subsampl_factor = pctx.model.hparams.subsampling_factor;
+-        const int n_tokens_real = (pstate.mel.n_len_org + subsampl_factor - 1) / subsampl_factor;
++        if (subsampl_factor <= 0) return false;
++        const int64_t n_tokens_real = (static_cast<int64_t>(pstate.mel.n_len_org) + subsampl_factor - 1) / subsampl_factor;
+
+-        std::vector<float> mask_data(n_q * n_k);
++        std::vector<float> mask_data;
++        if (!resize_float_buffer(mask_data, n_q, n_k)) return false;
+         const float mask_value = -1e30f;
+
+         if (n_k == n_q) {   // full attention
+-            for (int q = 0; q < n_q; ++q) {
+-                for (int k = 0; k < n_k; ++k) {
++            for (int64_t q = 0; q < n_q; ++q) {
++                for (int64_t k = 0; k < n_k; ++k) {
+                     mask_data[q * n_k + k] = (k >= n_tokens_real) ? mask_value : 0.0f;
+                 }
+             }
+         } else {            // local attention
+-            const int att_left = n_k / 2;
+-            for (int q = 0; q < n_q; ++q) {
+-                for (int k = 0; k < n_k; ++k) {
+-                    const int key = q - att_left + k;
++            const int64_t att_left = n_k / 2;
++            for (int64_t q = 0; q < n_q; ++q) {
++                for (int64_t k = 0; k < n_k; ++k) {
++                    const int64_t key = q - att_left + k;
+                     mask_data[q * n_k + k] = (key >= 0 && key < n_tokens_real) ? 0.0f : mask_value;
+                 }
+             }
+@@ -2049,14 +2064,15 @@ static bool parakeet_encode_internal(
+
+     // set local attention skew mask
+     if (struct ggml_tensor * local_mask = ggml_graph_get_tensor(gf, "local_mask")) {
+-        const int n_k = local_mask->ne[0];
+-        const int n_q = local_mask->ne[1];
+-
+-        std::vector<float> mask_data(n_q * n_k);
+-        const int window_size = n_k - n_q + 1;
+-        for (int q = 0; q < n_q; ++q) {
+-            for (int k = 0; k < n_k; ++k) {
+-                const int rel = k - q;
++        const int64_t n_k = local_mask->ne[0];
++        const int64_t n_q = local_mask->ne[1];
++
++        std::vector<float> mask_data;
++        if (!resize_float_buffer(mask_data, n_q, n_k)) return false;
++        const int64_t window_size = n_k - n_q + 1;
++        for (int64_t q = 0; q < n_q; ++q) {
++            for (int64_t k = 0; k < n_k; ++k) {
++                const int64_t rel = k - q;
+                 mask_data[q * n_k + k] = (rel >= 0 && rel < window_size) ? 1.0f : 0.0f;
+             }
+         }
+@@ -2394,13 +2410,14 @@ static bool parakeet_joint(
+
+     }
+
+-    const int n_logits = hparams.n_vocab + hparams.n_tdt_durations + 1; // one for the blank token
+-    logits_out.resize(n_tokens * n_logits);
++    const int64_t n_logits = static_cast<int64_t>(hparams.n_vocab) + hparams.n_tdt_durations + 1; // one for the blank token
++    if (!resize_float_buffer(logits_out, n_tokens, n_logits)) return false;
+     for (int i = 0; i < n_tokens; i++) {
+         if (batch.logits[i] == 0) {
+             continue;
+         }
+-        ggml_backend_tensor_get(logits, logits_out.data() + (n_logits*i), sizeof(float)*(n_logits*i), sizeof(float)*n_logits);
++        const size_t offset = static_cast<size_t>(i) * n_logits;
++        ggml_backend_tensor_get(logits, logits_out.data() + offset, offset * sizeof(float), n_logits * sizeof(float));
+     }
+
+     if (batch.n_tokens == 1) {
+@@ -2492,8 +2509,9 @@ static parakeet_token_data create_token_data(
      token_data.frame_index = frame_index;
      token_data.p = expf(token_logit - log_z);
      token_data.plog = token_logit - log_z;
@@ -1456,7 +1586,7 @@ index 50dd657..2e484bd 100644
      token_data.is_word_start = is_word_start_token(pctx.vocab, token_id);
 
      return token_data;
-@@ -2767,22 +2781,23 @@ static void log_mel_spectrogram_worker_thread(
+@@ -2767,22 +2785,23 @@ static void log_mel_spectrogram_worker_thread(
 
          // mel spectrogram
          for (int j = 0; j < mel.n_mel; j++) {
@@ -1486,7 +1616,7 @@ index 50dd657..2e484bd 100644
          }
      }
 
-@@ -2790,7 +2805,7 @@ static void log_mel_spectrogram_worker_thread(
+@@ -2790,7 +2809,7 @@ static void log_mel_spectrogram_worker_thread(
      const double empty_sum = std::log(eps);
      for (; i < mel.n_len; i += params.n_threads) {
          for (int j = 0; j < mel.n_mel; j++) {
@@ -1495,18 +1625,18 @@ index 50dd657..2e484bd 100644
          }
      }
  }
-@@ -2831,7 +2846,9 @@ static bool log_mel_spectrogram(
+@@ -2831,7 +2850,9 @@ static bool log_mel_spectrogram(
      mel.n_mel = n_mel;
      mel.n_len = (samples_padded.size() - frame_size) / frame_step + 1;
      mel.n_len_org = mel.n_len;
 -    mel.data.resize(mel.n_mel * mel.n_len);
-+    if (!resize_mel_buffer(mel.data, mel.n_len, mel.n_mel)) {
++    if (!resize_float_buffer(mel.data, mel.n_len, mel.n_mel)) {
 +        return false;
 +    }
 
      // Worker Threads (STFT + Mel + Natural Log)
      {
-@@ -2873,13 +2890,13 @@ static bool log_mel_spectrogram(
+@@ -2873,13 +2894,13 @@ static bool log_mel_spectrogram(
 
              // Calculate Mean ONLY on valid audio frames
              for (int i = 0; i < valid_frames; i++) {
@@ -1522,7 +1652,7 @@ index 50dd657..2e484bd 100644
                  sq_diff_sum += diff * diff;
              }
 
-@@ -2888,7 +2905,7 @@ static bool log_mel_spectrogram(
+@@ -2888,7 +2909,7 @@ static bool log_mel_spectrogram(
 
              // Apply to ALL frames (including the padded ones)
              for (int i = 0; i < mel.n_len; i++) {
@@ -1531,11 +1661,23 @@ index 50dd657..2e484bd 100644
              }
          }
      }
-@@ -3297,13 +3314,16 @@ int parakeet_set_mel_with_state(
+@@ -2958,7 +2979,10 @@ struct parakeet_state * parakeet_init_state(parakeet_context * ctx) {
+
+     const int batch_size = ctx->model.hparams.n_audio_ctx;
+
+-    state->logits.reserve(ctx->vocab.n_vocab * batch_size);
++    if (!reserve_float_buffer(state->logits, batch_size, ctx->vocab.n_vocab)) {
++        parakeet_free_state(state);
++        return nullptr;
++    }
+
+     state->batch = parakeet_batch_init(batch_size);
+
+@@ -3297,13 +3321,16 @@ int parakeet_set_mel_with_state(
          return -1;
      }
 
-+    if ((n_len > 0 && data == nullptr) || !resize_mel_buffer(state->mel.data, n_len, n_mel)) {
++    if ((n_len > 0 && data == nullptr) || !resize_float_buffer(state->mel.data, n_len, n_mel)) {
 +        return -1;
 +    }
 +    if (!state->mel.data.empty()) {
@@ -1551,13 +1693,31 @@ index 50dd657..2e484bd 100644
      return 0;
  }
 
+diff --git a/src/vitisai/whisper-vitisai-encoder.cpp b/src/vitisai/whisper-vitisai-encoder.cpp
+index a6d8f1b..172e0a8 100644
+--- a/src/vitisai/whisper-vitisai-encoder.cpp
++++ b/src/vitisai/whisper-vitisai-encoder.cpp
+@@ -72,13 +72,6 @@ struct whisper_vitisai_context * whisper_vitisai_init(const char * path_model) {
+     auto * ctx = new whisper_vitisai_context;
+     ctx->model_path = path_model;
+
+-    // Override the model path with the environment variable if it is set
+-    if (const char * env_model_path = std::getenv("OVERRIDE_VITISAI_MODEL_PATH")) {
+-        if (env_model_path[0] != '\0') {
+-            ctx->model_path = env_model_path;
+-        }
+-    }
+-
+     // Step 1: Set up the model
+     flexmlrt::client::Options options;
+     options.modelPath = ctx->model_path;
 diff --git a/src/whisper.cpp b/src/whisper.cpp
-index 0336bf7..6f7eb57 100644
+index 0336bf7..69d5541 100644
 --- a/src/whisper.cpp
 +++ b/src/whisper.cpp
 @@ -1,4 +1,5 @@
  #include "whisper.h"
-+#include "mel-buffer.h"
++#include "float-buffer.h"
  #include "whisper-arch.h"
  #include "whisper-logging.h"
 
@@ -1575,7 +1735,7 @@ index 0336bf7..6f7eb57 100644
 
 -        filters.data.resize(filters.n_mel * filters.n_fft);
 +        if (filters.n_mel != model.hparams.n_mels || filters.n_fft != 1 + (WHISPER_N_FFT / 2) ||
-+                !resize_mel_buffer(filters.data, filters.n_mel, filters.n_fft)) {
++                !resize_float_buffer(filters.data, filters.n_mel, filters.n_fft)) {
 +            return false;
 +        }
          loader->read(loader->context, filters.data.data(), filters.data.size() * sizeof(float));
@@ -1620,7 +1780,23 @@ index 0336bf7..6f7eb57 100644
      const int n_head  = hparams.n_text_head;
      const int n_layer = hparams.n_text_layer;
 
-@@ -3202,22 +3207,23 @@ static void log_mel_spectrogram_worker_thread(int ith, const float * hann, const
+@@ -3010,12 +3015,13 @@ static bool whisper_decode_internal(
+         }
+     }
+
+-    logits_out.resize(n_tokens*n_vocab);
++    if (!resize_float_buffer(logits_out, n_tokens, n_vocab)) return false;
+     for (int i = 0; i < n_tokens; i++) {
+         if (batch.logits[i] == 0) {
+             continue;
+         }
+-        ggml_backend_tensor_get(logits, logits_out.data() + (n_vocab*i), sizeof(float)*(n_vocab*i), sizeof(float)*n_vocab);
++        const size_t offset = static_cast<size_t>(i) * n_vocab;
++        ggml_backend_tensor_get(logits, logits_out.data() + offset, offset * sizeof(float), n_vocab * sizeof(float));
+     }
+
+     if (batch.n_tokens > 1) {
+@@ -3202,22 +3208,23 @@ static void log_mel_spectrogram_worker_thread(int ith, const float * hann, const
 
          // mel spectrogram
          for (int j = 0; j < mel.n_mel; j++) {
@@ -1650,7 +1826,7 @@ index 0336bf7..6f7eb57 100644
          }
      }
 
-@@ -3225,7 +3231,7 @@ static void log_mel_spectrogram_worker_thread(int ith, const float * hann, const
+@@ -3225,7 +3232,7 @@ static void log_mel_spectrogram_worker_thread(int ith, const float * hann, const
      double sum = log10(1e-10);
      for (; i < mel.n_len; i += n_threads) {
          for (int j = 0; j < mel.n_mel; j++) {
@@ -1659,18 +1835,18 @@ index 0336bf7..6f7eb57 100644
          }
      }
  }
-@@ -3274,7 +3280,9 @@ static bool log_mel_spectrogram(
+@@ -3274,7 +3281,9 @@ static bool log_mel_spectrogram(
      mel.n_len     = (samples_padded.size() - frame_size) / frame_step;
      // Calculate semi-padded sample length to ensure compatibility
      mel.n_len_org = 1 + (n_samples + stage_2_pad - frame_size) / frame_step;
 -    mel.data.resize(mel.n_mel * mel.n_len);
-+    if (!resize_mel_buffer(mel.data, mel.n_len, mel.n_mel)) {
++    if (!resize_float_buffer(mel.data, mel.n_len, mel.n_mel)) {
 +        return false;
 +    }
 
      {
          std::vector<std::thread> workers(n_threads - 1);
-@@ -3295,20 +3303,20 @@ static bool log_mel_spectrogram(
+@@ -3295,20 +3304,20 @@ static bool log_mel_spectrogram(
 
      // clamping and normalization
      double mmax = -1e20;
@@ -1698,11 +1874,23 @@ index 0336bf7..6f7eb57 100644
      }
 
      wstate.t_mel_us += ggml_time_us() - t_start_us;
-@@ -4037,13 +4045,16 @@ int whisper_set_mel_with_state(
+@@ -3568,7 +3577,10 @@ struct whisper_state * whisper_init_state(whisper_context * ctx) {
+         WHISPER_LOG_INFO("%s: ANEForge encoder loaded\n", __func__);
+     }
+
+-    state->logits.reserve(ctx->vocab.n_vocab * ctx->model.hparams.n_text_ctx);
++    if (!reserve_float_buffer(state->logits, ctx->model.hparams.n_text_ctx, ctx->vocab.n_vocab)) {
++        whisper_free_state(state);
++        return nullptr;
++    }
+
+     state->batch = whisper_batch_init(ctx->model.hparams.n_text_ctx, WHISPER_MAX_DECODERS);
+
+@@ -4037,13 +4049,16 @@ int whisper_set_mel_with_state(
          return -1;
      }
 
-+    if ((n_len > 0 && data == nullptr) || !resize_mel_buffer(state->mel.data, n_len, n_mel)) {
++    if ((n_len > 0 && data == nullptr) || !resize_float_buffer(state->mel.data, n_len, n_mel)) {
 +        return -1;
 +    }
 +    if (!state->mel.data.empty()) {
@@ -1718,7 +1906,7 @@ index 0336bf7..6f7eb57 100644
      return 0;
  }
 
-@@ -5599,7 +5610,7 @@ struct whisper_vad_segments * whisper_vad_segments_from_probs(
+@@ -5599,7 +5614,7 @@ struct whisper_vad_segments * whisper_vad_segments_from_probs(
                          __func__, i, segments[i].start/100.0, segments[i].end/100.0, (segments[i].end - segments[i].start)/100.0);
      }
 
