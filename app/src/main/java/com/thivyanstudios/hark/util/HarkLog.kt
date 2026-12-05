@@ -16,7 +16,7 @@ object HarkLog {
     private const val TAG = "HarkLog"
     private const val LOG_FILE_NAME = "hark_session_log.txt"
     private var logFile: File? = null
-    private val dateFormat = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.getDefault())
+    private val dateFormat = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.ROOT)
 
     fun init(context: Context) {
         logFile = File(context.filesDir, LOG_FILE_NAME)

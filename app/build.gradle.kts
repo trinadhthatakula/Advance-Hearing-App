@@ -60,16 +60,15 @@ configure<ApplicationExtension> {
             }
         }
 
-        // Ship arm64 only: it's the target device, avoids building the large RNNoise
-        // model for x86 emulator ABIs, and keeps the APK/native build size down.
         ndk {
-            abiFilters += listOf("arm64-v8a")
+            abiFilters += listOf("arm64-v8a", "x86_64")
         }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             // For builds from the MAIN branch
             buildConfigField("String", "BUILD_STATUS", "\"Stable-Release\"")

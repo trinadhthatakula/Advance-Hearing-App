@@ -14,7 +14,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 # Use the release's CPU targets and version definitions in the JNI library.
 set(BUILD_SHARED_LIBS OFF CACHE BOOL "Link whisper and ggml into libhark")
 set(WHISPER_BUILD_IS_DEV OFF CACHE BOOL "Vendored whisper.cpp release")
-set(GGML_NATIVE OFF CACHE BOOL "Support baseline arm64 Android devices")
+set(GGML_NATIVE OFF CACHE BOOL "Use the target Android ABI's baseline instruction set")
 set(GGML_OPENMP OFF CACHE BOOL "Use ggml's thread pool")
 add_subdirectory(whisper EXCLUDE_FROM_ALL)
 

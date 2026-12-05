@@ -27,8 +27,10 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
@@ -65,8 +67,6 @@ class AudioStreamingService : Service(), AudioStreamingController {
 
     private val fullTranscript = StringBuilder()
     private var lastTranscriptionTime = 0L
-
-    private var wakeLock: PowerManager.WakeLock? = null
 
     @Inject
     lateinit var userPreferencesRepository: UserPreferencesRepository
@@ -286,11 +286,30 @@ class AudioStreamingService : Service(), AudioStreamingController {
             }
             .launchIn(serviceScope)
 
-        val powerManager = getSystemService(POWER_SERVICE) as PowerManager
-        wakeLock = powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Hark::AudioStreamingWakeLock")
+        keepCpuAwakeWhileStreaming()
         val audioManager = getSystemService(AUDIO_SERVICE) as AudioManager
         audioManager.registerAudioDeviceCallback(audioDeviceCallback, Handler(Looper.getMainLooper()))
         updateOutputStatus()
+    }
+
+    private fun keepCpuAwakeWhileStreaming() {
+        val powerManager = getSystemService(POWER_SERVICE) as PowerManager
+        val wakeLock = powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Hark::AudioStreamingWakeLock")
+        wakeLock.setReferenceCounted(false)
+        serviceScope.launch {
+            isStreaming.collectLatest { streaming ->
+                if (!streaming) return@collectLatest
+                try {
+                    // Renew before expiry so long, screen-off listening sessions keep running.
+                    while (isStreaming.value) {
+                        wakeLock.acquire(WAKE_LOCK_TIMEOUT_MS)
+                        delay(WAKE_LOCK_TIMEOUT_MS / 2)
+                    }
+                } finally {
+                    if (wakeLock.isHeld) wakeLock.release()
+                }
+            }
+        }
     }
 
     private fun disablePriorityChange(newDisablePriority: Boolean) {
@@ -367,7 +386,7 @@ class AudioStreamingService : Service(), AudioStreamingController {
 
         serviceScope.launch {
             try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     startForeground(
                         NOTIFICATION_ID, 
                         notificationHelper.createNotification(),
@@ -377,7 +396,6 @@ class AudioStreamingService : Service(), AudioStreamingController {
                     startForeground(NOTIFICATION_ID, notificationHelper.createNotification())
                 }
                 
-                wakeLock?.acquire()
                 withContext(ioDispatcher) {
                     audioEngine.start()
                     if (!audioEngine.isStreaming.value) {
@@ -593,10 +611,6 @@ class AudioStreamingService : Service(), AudioStreamingController {
         _transcription.value = ""
         _audioLevel.value = 0f
 
-        if (wakeLock?.isHeld == true) {
-            wakeLock?.release()
-        }
-
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             stopForeground(STOP_FOREGROUND_REMOVE)
         } else {
@@ -614,38 +628,23 @@ class AudioStreamingService : Service(), AudioStreamingController {
 
     private fun requestAudioFocus(): Boolean {
         val audioManager = getSystemService(AUDIO_SERVICE) as AudioManager
-        val result = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val attributes = AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                .build()
-            
-            audioFocusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
-                .setAudioAttributes(attributes)
-                .setAcceptsDelayedFocusGain(false)
-                .setOnAudioFocusChangeListener(audioFocusChangeListener)
-                .build()
-            
-            audioManager.requestAudioFocus(audioFocusRequest!!)
-        } else {
-            @Suppress("DEPRECATION")
-            audioManager.requestAudioFocus(
-                audioFocusChangeListener,
-                AudioManager.STREAM_VOICE_CALL,
-                AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE
-            )
-        }
-        return result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        val attributes = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+            .build()
+        val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
+            .setAudioAttributes(attributes)
+            .setAcceptsDelayedFocusGain(false)
+            .setOnAudioFocusChangeListener(audioFocusChangeListener)
+            .build()
+        audioFocusRequest = request
+        return audioManager.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
     }
 
     private fun abandonAudioFocus() {
         val audioManager = getSystemService(AUDIO_SERVICE) as AudioManager
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            audioFocusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
-        } else {
-            @Suppress("DEPRECATION")
-            audioManager.abandonAudioFocus(audioFocusChangeListener)
-        }
+        audioFocusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
+        audioFocusRequest = null
     }
 
     override fun onDestroy() {
@@ -660,5 +659,6 @@ class AudioStreamingService : Service(), AudioStreamingController {
     companion object {
         private const val TAG = "AudioStreamingService"
         private const val NOTIFICATION_ID = 1
+        private const val WAKE_LOCK_TIMEOUT_MS = 10 * 60 * 1000L
     }
 }

@@ -26,7 +26,7 @@ toolchain isn't pinned. Follow this exactly and the first build is ~3–6 minute
 | minSdk | **28** | |
 | **NDK** | **31.0.16996043** | r31 beta 1, pinned in `gradle/libs.versions.toml`. Must be installed. |
 | **CMake** | **4.1.2** | `cmake_minimum_required` in `cpp/CMakeLists.txt`. |
-| ABI | **arm64-v8a only** | No x86 — use a real arm64 phone or an arm64 emulator image. |
+| Native ABIs | **arm64-v8a**, **x86_64** | Each APK includes native libraries for both architectures. |
 
 ---
 
@@ -82,7 +82,7 @@ Output APK: `app\build\outputs\apk\debug\app-debug.apk`.
 
 ---
 
-## 4. Install + run on a device (arm64)
+## 4. Install + run on a device
 
 ```powershell
 adb devices                          # confirm your phone is listed
@@ -103,17 +103,15 @@ Wireless ADB (no cable): on the phone enable **Developer options → Wireless de
 | Stuck/very long "at NDK", or `NDK not configured` | wrong/missing NDK | Install `ndk;31.0.16996043` (step 2b) or update the NDK catalog entry. |
 | `CMake '4.1.2' was not found` | CMake not installed | Install `cmake;4.1.2` (step 2b). |
 | `Unsupported class file major version` / weird AGP crash | JDK too new | Use the **JBR 21** from Android Studio (step 2a). |
-| Native libs missing at runtime / `UnsatisfiedLinkError` on emulator | x86 emulator, arm64‑only APK | Use a physical arm64 phone or an **arm64 system image**. |
+| `INSTALL_FAILED_NO_MATCHING_ABIS` on emulator | System image uses a 32-bit ABI | Use an arm64-v8a or x86_64 system image. |
 | `gradlew: command not found` in Git‑Bash with spaced path | shell/path quoting | Use PowerShell, or `"./gradlew"` with the dir quoted. |
 | First build "hangs" at `buildCMakeDebug[arm64-v8a]` | compiling the 75 MB model | Wait — one‑time, then cached. |
 | `INSTALL_FAILED_USER_RESTRICTED` | MIUI restriction | Enable "Install via USB" in Developer options. |
 
 ---
 
-## 6. Why arm64‑only / the 75 MB file
+## 6. Native build size
 
-- `app/src/main/cpp/enhance/rnnoise/.../rnnoise_data.c` is the neural noise‑suppression model
-  (~75 MB, compiled at `-O0` so the compiler doesn't choke). It's the bulk of clone + first‑build
-  time. Building it for x86 too would double that for no benefit (target is arm64 phones), hence
-  `abiFilters = ["arm64-v8a"]`.
-- If you ever want emulator support, add `"x86_64"` to `abiFilters` and expect a much longer build.
+`app/src/main/cpp/enhance/rnnoise/src/rnnoise_data.c` contains the neural noise-suppression
+model. The first build compiles this 75 MB source file at `-O0` once per ABI. Subsequent
+builds reuse the compiled objects until the model or native build configuration changes.

@@ -625,7 +625,7 @@ private fun BoostControls(
     Column(modifier = Modifier.fillMaxWidth()) {
         // Device (phone) volume — drives the system media volume. Local state keeps the
         // drag smooth; re-seeds when the upstream value changes (e.g. hardware buttons).
-        var deviceVol by remember(deviceVolume) { mutableStateOf(deviceVolume) }
+        var deviceVol by remember(deviceVolume) { mutableFloatStateOf(deviceVolume) }
         LabeledPercentSlider(
             label = "🔉 Device volume",
             value = deviceVol,

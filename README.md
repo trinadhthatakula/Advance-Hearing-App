@@ -12,7 +12,7 @@
 
 <p align="center">
   <img alt="Android 9+" src="https://img.shields.io/badge/Android-9%2B_(API_28)-3ddc84?style=for-the-badge&logo=android&logoColor=white">
-  <img alt="arm64-v8a only" src="https://img.shields.io/badge/ABI-arm64--v8a-555?style=for-the-badge">
+  <img alt="arm64-v8a and x86_64" src="https://img.shields.io/badge/ABI-arm64--v8a%20%7C%20x86__64-555?style=for-the-badge">
   <img alt="Kotlin and C++" src="https://img.shields.io/badge/Kotlin_%2B_C%2B%2B-Compose_%2B_Oboe-7f52ff?style=for-the-badge&logo=kotlin&logoColor=white">
   <img alt="BSD 3-Clause licence" src="https://img.shields.io/badge/License-BSD_3--Clause-4caf50?style=for-the-badge">
 </p>
@@ -52,7 +52,8 @@ DataStore and whisper.cpp captions. Changed or added here:
 | v1.3.0 | [Releases](https://github.com/ashokvarmamatta/Advance-Hearing-App/releases/tag/v1.3.0) — `AdvanceHearing-v1.3.0.apk` | older: none of the v1.4.0 audio fixes |
 
 To install an APK: copy it to the phone, open it, and allow "install unknown apps" for the app you opened it
-with. Requirements: Android 9 or newer, a 64-bit ARM phone (`arm64-v8a`; the APK has no other ABI). No account.
+with. The linked v1.4.0 APK requires Android 9 or newer on a 64-bit ARM device. Builds from the current source
+also include `x86_64` for compatible Chromebooks and emulators. No account.
 
 ## Use it
 

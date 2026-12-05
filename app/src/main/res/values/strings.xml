@@ -6,14 +6,8 @@
 
     <!-- Settings Screen -->
     <string name="settings_haptic_feedback">Haptic feedback</string>
-    <string name="settings_dark_mode">Use dark mode</string>
     <string name="settings_keep_screen_on">Keep screen on when in foreground</string>
     <string name="settings_disable_hearing_aid_priority">Disable Hearing Aid priority</string>
-    <string name="settings_microphone_gain">Microphone gain</string>
-    <string name="settings_support_kofi">Support me on Ko-fi</string>
-    <string name="gain_db_format">%1$s dB</string>
-    <string name="settings_noise_suppression">Noise Suppression</string>
-    <string name="settings_dynamics_processing">Dynamics Processing (Compressor)</string>
     <string name="settings_generate_log">Generate log</string>
     <string name="settings_bypass_bluetooth_checks">Bypass Bluetooth Checks</string>
     <string name="settings_transcript_mode">Transcript Mode (No Audio Output)</string>
@@ -31,7 +25,7 @@
     <string name="nav_settings">Settings</string>
 
     <!-- Transcribe Screen -->
-    <string name="transcribe_empty_text">Waiting for speech...</string>
+    <string name="transcribe_empty_text">Waiting for speech…</string>
     <string name="transcribe_mic_off">Turn on microphone to transcribe</string>
 
     <!-- Home Screen -->
@@ -53,11 +47,7 @@
     <string name="settings_font_size">Transcription font size</string>
     <string name="settings_silence_threshold">Silence sensitivity threshold</string>
     <string name="sensitivity_format">%1$d%%</string>
-    <string name="settings_restart_required">Model change will take effect after restart.</string>
-    <string name="model_restart_title">Restart Required</string>
-    <string name="model_restart_message">The app needs to restart to load the new transcription model. Restart now?</string>
     <string name="model_delete_title">Delete Model</string>
     <string name="model_delete_message">Are you sure you want to delete the %1$s model? You will need to download it again to use it.</string>
-    <string name="restart">Restart</string>
     <string name="delete">Delete</string>
 </resources>
