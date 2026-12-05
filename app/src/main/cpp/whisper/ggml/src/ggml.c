@@ -5699,18 +5699,15 @@ struct ggml_tensor * ggml_win_part(
     GGML_ASSERT(a->ne[3] == 1);
     GGML_ASSERT(a->type  == GGML_TYPE_F32);
 
-    // padding
-    const int px = (w - a->ne[1]%w)%w;
-    const int py = (w - a->ne[2]%w)%w;
-
-    const int npx = (px + a->ne[1])/w;
-    const int npy = (py + a->ne[2])/w;
-    const int np  = npx*npy;
-
-    const int64_t ne[4] = { a->ne[0], w, w, np, };
+    GGML_ASSERT(w > 0);
+    const int64_t npx = a->ne[1] / w + (a->ne[1] % w != 0);
+    const int64_t npy = a->ne[2] / w + (a->ne[2] % w != 0);
+    // The operator stores the per-axis counts in 32-bit parameters.
+    GGML_ASSERT(npx <= INT32_MAX && npy <= INT32_MAX);
+    const int64_t ne[4] = { a->ne[0], w, w, npx*npy };
     struct ggml_tensor * result = ggml_new_tensor(ctx, GGML_TYPE_F32, 4, ne);
 
-    int32_t params[] = { npx, npy, w };
+    int32_t params[] = { (int32_t)npx, (int32_t)npy, w };
     ggml_set_op_params(result, params, sizeof(params));
 
     result->op     = GGML_OP_WIN_PART;
