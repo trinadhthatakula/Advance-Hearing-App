@@ -15,7 +15,7 @@ toolchain isn't pinned. Follow this exactly and the first build is ~3–6 minute
 
 | Tool | Version | Notes |
 |------|---------|-------|
-| JDK | **JBR 21** (Android Studio's bundled `jbr`) | Do **not** use JDK 23/24 — too new for this AGP. |
+| JDK | **JBR 21** (Android Studio's bundled `jbr`) | The Gradle daemon uses JBR 21. Java and Kotlin compile to JVM 21 before Android dexing. |
 | Android Studio | Latest stable that bundles JBR 21 | We use its `jbr` as `JAVA_HOME`. |
 | Gradle | **9.9.3** | Provided by the wrapper (`./gradlew`) — don't install separately. |
 | Android Gradle Plugin | **9.5.3** | From `gradle/libs.versions.toml`. |
@@ -26,7 +26,7 @@ toolchain isn't pinned. Follow this exactly and the first build is ~3–6 minute
 | minSdk | **28** | |
 | **NDK** | **31.0.16996043** | r31 beta 1, pinned in `gradle/libs.versions.toml`. Must be installed. |
 | **CMake** | **4.1.2** | `cmake_minimum_required` in `cpp/CMakeLists.txt`. |
-| Native ABIs | **arm64-v8a**, **x86_64** | Each APK includes native libraries for both architectures. |
+| Native ABIs | **arm64-v8a**, **armeabi-v7a**, **x86_64**, **x86** | Gradle builds one standalone APK per ABI. |
 
 ---
 
@@ -74,7 +74,7 @@ $env:JAVA_HOME = "C:\Users\<you>\AppData\Local\Programs\Android Studio 4\jbr"
 cd "D:\...\Advance Hearing App"
 .\gradlew assembleDebug
 ```
-Output APK: `app\build\outputs\apk\debug\app-debug.apk`.
+Gradle writes the four APKs to `app/build/outputs/apk/debug/` with names such as `app-arm64-v8a-debug.apk`.
 
 - **First build is the slow one** (compiles the 75 MB RNNoise model at `-O0` + whisper.cpp).
   Expect ~3–6 min. Let it finish — it is *not* hung. Subsequent builds are cached (~30 s–2 min).
@@ -86,7 +86,8 @@ Output APK: `app\build\outputs\apk\debug\app-debug.apk`.
 
 ```powershell
 adb devices                          # confirm your phone is listed
-adb install -r app\build\outputs\apk\debug\app-debug.apk
+adb shell getprop ro.product.cpu.abi  # use the reported ABI in the filename below
+adb install -r app\build\outputs\apk\debug\app-arm64-v8a-debug.apk
 ```
 Wireless ADB (no cable): on the phone enable **Developer options → Wireless debugging**, then
 `adb pair <ip>:<pairPort>` (enter the code), then `adb connect <ip>:<port>`.
@@ -103,7 +104,7 @@ Wireless ADB (no cable): on the phone enable **Developer options → Wireless de
 | Stuck/very long "at NDK", or `NDK not configured` | wrong/missing NDK | Install `ndk;31.0.16996043` (step 2b) or update the NDK catalog entry. |
 | `CMake '4.1.2' was not found` | CMake not installed | Install `cmake;4.1.2` (step 2b). |
 | `Unsupported class file major version` / weird AGP crash | JDK too new | Use the **JBR 21** from Android Studio (step 2a). |
-| `INSTALL_FAILED_NO_MATCHING_ABIS` on emulator | System image uses a 32-bit ABI | Use an arm64-v8a or x86_64 system image. |
+| `INSTALL_FAILED_NO_MATCHING_ABIS` on emulator | APK architecture differs from the system image | Select the APK matching `adb shell getprop ro.product.cpu.abi`. |
 | `gradlew: command not found` in Git‑Bash with spaced path | shell/path quoting | Use PowerShell, or `"./gradlew"` with the dir quoted. |
 | First build "hangs" at `buildCMakeDebug[arm64-v8a]` | compiling the 75 MB model | Wait — one‑time, then cached. |
 | `INSTALL_FAILED_USER_RESTRICTED` | MIUI restriction | Enable "Install via USB" in Developer options. |
@@ -115,3 +116,16 @@ Wireless ADB (no cable): on the phone enable **Developer options → Wireless de
 `app/src/main/cpp/enhance/rnnoise/src/rnnoise_data.c` contains the neural noise-suppression
 model. The first build compiles this 75 MB source file at `-O0` once per ABI. Subsequent
 builds reuse the compiled objects until the model or native build configuration changes.
+
+## 7. Sign the release APKs
+
+Create `keystore.properties` at the repository root and fill in these four fields locally. Use the same signing key as the previous release so Android can update existing installations. Git ignores this file.
+
+```properties
+storeFile=
+storePassword=
+keyAlias=
+keyPassword=
+```
+
+`storeFile` accepts an absolute path or a path relative to the repository root. On Windows, use forward slashes in the path. Run `./gradlew :app:assembleRelease` and collect the four APKs from `app/build/outputs/apk/release/`. With the file absent or all fields blank, Gradle produces unsigned APKs for inspection. Use `apksigner verify --print-certs <apk>` on each signed APK and compare its certificate SHA-256 digest with the previous release before uploading.

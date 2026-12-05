@@ -206,10 +206,10 @@ index eed5d69..d9d599f 100644
                      }
 diff --git a/ggml/src/ggml-cpu/repack-shape.h b/ggml/src/ggml-cpu/repack-shape.h
 new file mode 100644
-index 0000000..155deb1
+index 0000000..f7d37c3
 --- /dev/null
 +++ b/ggml/src/ggml-cpu/repack-shape.h
-@@ -0,0 +1,35 @@
+@@ -0,0 +1,37 @@
 +#pragma once
 +
 +#include "ggml.h"
@@ -242,7 +242,9 @@ index 0000000..155deb1
 +    }
 +    GGML_ASSERT(expected == data_size);
 +    const size_t rows = data_size / row_bytes;
++#if SIZE_MAX > INT64_MAX
 +    GGML_ASSERT(rows <= INT64_MAX);
++#endif
 +    return {(int64_t) rows, blocks};
 +}
 diff --git a/ggml/src/ggml-cpu/repack.cpp b/ggml/src/ggml-cpu/repack.cpp

@@ -30,6 +30,8 @@ static inline ggml_repack_shape ggml_checked_repack_shape(const ggml_tensor * t,
     }
     GGML_ASSERT(expected == data_size);
     const size_t rows = data_size / row_bytes;
+#if SIZE_MAX > INT64_MAX
     GGML_ASSERT(rows <= INT64_MAX);
+#endif
     return {(int64_t) rows, blocks};
 }

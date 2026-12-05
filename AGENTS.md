@@ -13,7 +13,7 @@ In this checkout, `origin` is `trinadhthatakula/Advance-Hearing-App` and `upstre
 
 ## Build and verification
 
-Use the Gradle wrapper with JetBrains JDK 21, Android SDK 37.2, NDK `31.0.16996043` and CMake `4.1.2`. The APK targets `arm64-v8a` and `x86_64` and requires Android 9 (API 28) or newer. See [the build guide](docs/BUILD.md).
+Use the Gradle wrapper with JetBrains JDK 21, Android SDK 37.2, NDK `31.0.16996043` and CMake `4.1.2`. Gradle builds separate APKs for `armeabi-v7a`, `arm64-v8a`, `x86` and `x86_64`. All require Android 9 (API 28) or newer. See [the build guide](docs/BUILD.md).
 
 Run the checked-in wrapper from the repository root.
 
