@@ -19,6 +19,7 @@ local.properties
 .agents/
 /.idea/
 *.apk
+*.jks
 release/
 
 # Research, learning, and agent workspace files (kept in Advance-Hearing-App-research)
@@ -26,3 +27,4 @@ research/
 readme-kit/
 docs/learning/
 docs/research/
+app/release/

@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/banner.webp" alt="Three screens of Advance Hearing: the audio sliders, the home screen with the microphone button, and the microphone and output device picker" width="100%" />
+  <img src="docs/banner.webp" alt="Advance Hearing with audio controls on the left, the Stream screen in the center, and the microphone picker on the right" width="100%" />
 </p>
 
 <h1 align="center">Advance Hearing</h1>
@@ -43,17 +43,20 @@ DataStore and whisper.cpp captions. Changed or added here:
 | 1.2.0 – 1.2.2 | phone-mic-only option and connected-device list; hearing-aid style processing chain |
 | 1.3.0 | separate microphone and output device routing, to stop howling |
 | 1.4.0 | audit fixes measured on a phone: delay-matched noise removal on its own thread, new compression, own-voice reduction, output safety, offline test harness |
+| 1.5.0 | Shared microphone and output pickers, grouped audio controls, improved recording export and caption history, and x86_64 support |
 
 ## Get it
 
-| Version | Where | What it contains |
-|---|---|---|
-| **v1.4.0** | [Releases](https://github.com/ashokvarmamatta/Advance-Hearing-App/releases/tag/v1.4.0) — `AdvanceHearing-v1.4.0-debug.apk` | everything this README describes (a debug-signed build) |
-| v1.3.0 | [Releases](https://github.com/ashokvarmamatta/Advance-Hearing-App/releases/tag/v1.3.0) — `AdvanceHearing-v1.3.0.apk` | older: none of the v1.4.0 audio fixes |
+**Advance Hearing v1.5.0** runs on Android 9 or newer and includes both `arm64-v8a` and `x86_64` in one APK. [Download the signed APK](https://github.com/trinadhthatakula/Advance-Hearing-App/releases/download/v1.5.0/AdvanceHearing-v1.5.0.apk) · [Release notes](https://github.com/trinadhthatakula/Advance-Hearing-App/releases/tag/v1.5.0)
 
-To install an APK: copy it to the phone, open it, and allow "install unknown apps" for the app you opened it
-with. The linked v1.4.0 APK requires Android 9 or newer on a 64-bit ARM device. Builds from the current source
-also include `x86_64` for compatible Chromebooks and emulators. No account.
+**Moving from an upstream build?** This fork uses the same Android package name and a different signing key. Android requires a fresh install when switching from an upstream APK. Export any recordings and save any captions you want to keep before uninstalling the old app. Uninstalling removes the app’s private data.
+
+Open the downloaded APK on your device. If Android prompts you, allow installation from the browser or file manager that opened the file. The app works without an account.
+
+| Earlier upstream releases | APK |
+|---|---|
+| [v1.4.0](https://github.com/ashokvarmamatta/Advance-Hearing-App/releases/tag/v1.4.0) | `AdvanceHearing-v1.4.0-debug.apk` |
+| [v1.3.0](https://github.com/ashokvarmamatta/Advance-Hearing-App/releases/tag/v1.3.0) | `AdvanceHearing-v1.3.0.apk` |
 
 ## Use it
 
@@ -61,7 +64,7 @@ also include `x86_64` for compatible Chromebooks and emulators. No account.
 2. Open the app and allow the microphone.
 3. Tap the microphone button. If no earphones are connected, the app still listens but plays nothing (see
    *Safety* below).
-4. Open **Audio controls** and adjust:
+4. Under **Audio controls**, expand **Playback**, **Microphone tuning**, or **Voice processing** to adjust the sliders.
 
 | Control | Range | What it does |
 |---|---|---|
@@ -75,21 +78,25 @@ also include `x86_64` for compatible Chromebooks and emulators. No account.
 | Extra loudness | 0–100 % | up to +6 dB more gain |
 | Mic focus | near … far | favours close or distant sound (±9 dB) |
 
-**Sound routing** picks the microphone and the output separately. Keeping them on different devices (phone mic,
+Choose **Microphone** or **Sound output** under **Sound routing** on Stream or **Audio devices** in Settings. Keeping them on different devices (phone mic,
 earphone output) is what prevents howling.
 
 ## Screenshots
 
+The current source build is shown on an Android 17 emulator (API 37.2). Select a screenshot to view it at full size.
+
 <table>
   <tr>
-    <td align="center"><img src="docs/screenshots/home.webp" width="200" alt="Home screen: READY state, output shown as phone speaker, the large microphone button, Record and Export buttons, and the sound routing panel"/><br/><sub><b>Home</b></sub></td>
-    <td align="center"><img src="docs/screenshots/audio-controls.webp" width="200" alt="Audio controls panel: device volume, boost, microphone gain, ear balance, noise suppression, compression, own voice reduction, extra loudness and mic focus sliders"/><br/><sub><b>Audio controls</b></sub></td>
-    <td align="center"><img src="docs/screenshots/settings-devices.webp" width="200" alt="Settings, audio devices: the list of microphones the phone reports, with Phone mic selected"/><br/><sub><b>Microphone picker</b></sub></td>
-    <td align="center"><img src="docs/screenshots/settings-whisper.webp" width="200" alt="Settings: sound output picker and the Whisper caption model list with Base downloaded"/><br/><sub><b>Output and caption models</b></sub></td>
+    <td align="center"><a href="docs/screenshots/home.webp"><img src="docs/screenshots/home.webp" width="280" alt="Stream is ready with the microphone button, sound routing, and floating navigation bar." /></a><br/><sub><b>Stream</b></sub></td>
+    <td align="center"><a href="docs/screenshots/audio-controls.webp"><img src="docs/screenshots/audio-controls.webp" width="280" alt="Playback and Voice processing are expanded to show volume, gain, balance, and noise controls." /></a><br/><sub><b>Audio controls</b></sub></td>
+    <td align="center"><a href="docs/screenshots/settings.webp"><img src="docs/screenshots/settings.webp" width="280" alt="Settings groups audio devices, experience, connectivity, and captions." /></a><br/><sub><b>Settings</b></sub></td>
+  </tr>
+  <tr>
+    <td align="center"><a href="docs/screenshots/settings-devices.webp"><img src="docs/screenshots/settings-devices.webp" width="280" alt="The microphone sheet shows Automatic, Bottom microphone, and descriptions of the three system inputs." /></a><br/><sub><b>Microphone picker</b></sub></td>
+    <td align="center"><a href="docs/screenshots/sound-output.webp"><img src="docs/screenshots/sound-output.webp" width="280" alt="The output sheet lists automatic routing and explains why live listening mutes the built-in speaker." /></a><br/><sub><b>Sound output picker</b></sub></td>
+    <td align="center"><a href="docs/screenshots/settings-whisper.webp"><img src="docs/screenshots/settings-whisper.webp" width="280" alt="The model screen lists Base, Tiny, Base English, and Turbo with descriptions and download buttons." /></a><br/><sub><b>Transcription models</b></sub></td>
   </tr>
 </table>
-
-Captured on a Redmi `2311DRK48I` (Android 16) running v1.4.0. The sliders show that phone owner's own settings.
 
 ## Permissions and privacy
 
