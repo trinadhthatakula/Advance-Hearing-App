@@ -15,10 +15,6 @@ data class MainUiState(
     val extraLoudness: Float = 0f,         // 0..1
     val deviceVolume: Float = 0f,          // phone media volume 0..1
     val proximityFocus: Float = 0.5f,      // 0 near .. 0.5 neutral .. 1 far
-    val inputDeviceOptions: List<com.thivyanstudios.hark.audio.AudioDeviceOption> = emptyList(),
-    val outputDeviceOptions: List<com.thivyanstudios.hark.audio.AudioDeviceOption> = emptyList(),
-    val selectedInputDeviceId: Int = -1,
-    val selectedOutputDeviceId: Int = -1,
     val showTranscription: Boolean = true,
     val hapticFeedbackEnabled: Boolean = false,
     val keepScreenOn: Boolean = false,

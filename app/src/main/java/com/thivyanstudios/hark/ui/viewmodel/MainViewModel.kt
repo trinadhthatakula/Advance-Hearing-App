@@ -49,7 +49,7 @@ class MainViewModel @Inject constructor(
     }
 
     private val listening = SharingStarted.WhileSubscribed(Constants.Preferences.TIMEOUT_MILLIS)
-    private val preferences = combine(userPreferencesRepository.userPreferencesFlow, audioEngine.devices, audioEngine.mediaVolume) { prefs, devices, volume ->
+    private val preferences = combine(userPreferencesRepository.userPreferencesFlow, audioEngine.mediaVolume) { prefs, volume ->
         MainUiState(
             boostGainDb = prefs.microphoneGain,
             micInputGain = prefs.micInputGain,
@@ -60,10 +60,6 @@ class MainViewModel @Inject constructor(
             extraLoudness = prefs.extraLoudness,
             deviceVolume = volume,
             proximityFocus = prefs.proximityFocus,
-            inputDeviceOptions = devices.inputs,
-            outputDeviceOptions = devices.outputs,
-            selectedInputDeviceId = prefs.inputDeviceId,
-            selectedOutputDeviceId = prefs.outputDeviceId,
             showTranscription = prefs.showTranscription,
             hapticFeedbackEnabled = prefs.hapticFeedbackEnabled,
             keepScreenOn = prefs.keepScreenOn,
@@ -169,16 +165,6 @@ class MainViewModel @Inject constructor(
     /** Mic input sensitivity in dB (the "Microphone" slider). */
     fun setMicGain(db: Float) {
         viewModelScope.launch { userPreferencesRepository.setMicInputGain(db) }
-    }
-
-    /** Pick the mic input device (-1 = automatic). Persisted; the service re-routes on change. */
-    fun setInputDevice(id: Int) {
-        viewModelScope.launch { userPreferencesRepository.setInputDeviceId(id) }
-    }
-
-    /** Pick the sound output device (-1 = automatic). Persisted; the service re-routes on change. */
-    fun setOutputDevice(id: Int) {
-        viewModelScope.launch { userPreferencesRepository.setOutputDeviceId(id) }
     }
 
     /** Reset all Home audio sliders to their defaults. */

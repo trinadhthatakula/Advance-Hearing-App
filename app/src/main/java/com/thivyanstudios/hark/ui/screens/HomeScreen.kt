@@ -1,6 +1,5 @@
 package com.thivyanstudios.hark.ui.screens
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
@@ -11,27 +10,23 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.thivyanstudios.hark.R
@@ -39,10 +34,7 @@ import com.thivyanstudios.hark.audio.model.LatencyClass
 import com.thivyanstudios.hark.audio.model.OutputRoute
 import com.thivyanstudios.hark.ui.theme.HarkText
 import com.thivyanstudios.hark.ui.theme.SquishyBox
-import com.thivyanstudios.hark.util.Constants
 import com.thivyanstudios.hark.service.CaptionStatus
-import kotlinx.coroutines.delay
-import kotlin.math.roundToInt
 
 @Composable
 fun HomeScreen(
@@ -55,34 +47,11 @@ fun HomeScreen(
     currentOutput: OutputRoute = OutputRoute.NONE,
     audioLevel: Float = 0f,
     soundHue: Float = 0f,
-    boostGainDb: Float = 0f,
-    micInputGain: Float = 0f,
-    earBalance: Float = 0f,
-    noiseSuppressionLevel: Float = 0f,
-    dynamicsLevel: Float = 0f,
-    ownVoiceLevel: Float = 0f,
-    extraLoudness: Float = 0f,
-    deviceVolume: Float = 0f,
-    proximityFocus: Float = 0.5f,
-    inputDeviceOptions: List<com.thivyanstudios.hark.audio.AudioDeviceOption> = emptyList(),
-    outputDeviceOptions: List<com.thivyanstudios.hark.audio.AudioDeviceOption> = emptyList(),
-    selectedInputDeviceId: Int = -1,
-    selectedOutputDeviceId: Int = -1,
-    onSelectInputDevice: (Int) -> Unit = {},
-    onSelectOutputDevice: (Int) -> Unit = {},
-    onBoostChange: (Float) -> Unit = {},
-    onEarBalanceChange: (Float) -> Unit = {},
-    onNoiseSuppressionChange: (Float) -> Unit = {},
-    onDynamicsChange: (Float) -> Unit = {},
-    onOwnVoiceChange: (Float) -> Unit = {},
-    onExtraLoudnessChange: (Float) -> Unit = {},
-    onProximityChange: (Float) -> Unit = {},
-    onDeviceVolumeChange: (Float) -> Unit = {},
-    onMicGainChange: (Float) -> Unit = {},
-    onResetControls: () -> Unit = {},
     isRecording: Boolean = false,
     onToggleRecording: () -> Unit = {},
-    onExportRecording: () -> Unit = {}
+    onExportRecording: () -> Unit = {},
+    navigationClearance: Dp = 0.dp,
+    audioPanels: @Composable () -> Unit,
 ) {
     val infiniteTransition = rememberInfiniteTransition(label = "PulseTransition")
     
@@ -112,7 +81,6 @@ fun HomeScreen(
     )
 
     val scrollState = rememberScrollState()
-    var controlsExpanded by remember { mutableStateOf(false) }
 
     Box(
         modifier = Modifier
@@ -277,189 +245,10 @@ fun HomeScreen(
 
             Spacer(modifier = Modifier.height(28.dp))
 
-            // Sound routing: pick the mic (input) and the speaker (output) independently. Putting
-            // them on different devices (mic on a BT earbud, sound to the phone speaker, etc.)
-            // is what stops feedback howling.
-            DeviceRoutingCard(
-                inputDeviceOptions = inputDeviceOptions,
-                outputDeviceOptions = outputDeviceOptions,
-                selectedInputDeviceId = selectedInputDeviceId,
-                selectedOutputDeviceId = selectedOutputDeviceId,
-                onSelectInputDevice = onSelectInputDevice,
-                onSelectOutputDevice = onSelectOutputDevice
-            )
+            audioPanels()
 
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Collapsible "Audio controls" card — hidden by default, tap to expand.
-            Surface(
-                onClick = { controlsExpanded = !controlsExpanded },
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                tonalElevation = 2.dp
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    HarkText(
-                        text = "🎛  Audio controls",
-                        style = MaterialTheme.typography.titleSmall.copy(
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    )
-                    Text(
-                        text = if (controlsExpanded) "Hide  ▾" else "Adjust  ▸",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-            }
-
-            AnimatedVisibility(visible = controlsExpanded) {
-                Column(modifier = Modifier.padding(top = 16.dp)) {
-                    BoostControls(
-                        boostGainDb = boostGainDb,
-                        micInputGain = micInputGain,
-                        earBalance = earBalance,
-                        noiseSuppressionLevel = noiseSuppressionLevel,
-                        dynamicsLevel = dynamicsLevel,
-                        ownVoiceLevel = ownVoiceLevel,
-                        extraLoudness = extraLoudness,
-                        deviceVolume = deviceVolume,
-                        proximityFocus = proximityFocus,
-                        onBoostChange = onBoostChange,
-                        onMicGainChange = onMicGainChange,
-                        onEarBalanceChange = onEarBalanceChange,
-                        onNoiseSuppressionChange = onNoiseSuppressionChange,
-                        onDynamicsChange = onDynamicsChange,
-                        onOwnVoiceChange = onOwnVoiceChange,
-                        onExtraLoudnessChange = onExtraLoudnessChange,
-                        onProximityChange = onProximityChange,
-                        onDeviceVolumeChange = onDeviceVolumeChange,
-                        onResetControls = onResetControls
-                    )
-                }
-            }
-
-            // Clear the floating bottom navigation bar.
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(navigationClearance + 24.dp))
         }
-    }
-}
-
-/**
- * Collapsible card to choose the microphone (input) and the sound output independently,
- * each from the list of currently-connected devices. Expanded by default so it's discoverable.
- */
-@Composable
-private fun DeviceRoutingCard(
-    inputDeviceOptions: List<com.thivyanstudios.hark.audio.AudioDeviceOption>,
-    outputDeviceOptions: List<com.thivyanstudios.hark.audio.AudioDeviceOption>,
-    selectedInputDeviceId: Int,
-    selectedOutputDeviceId: Int,
-    onSelectInputDevice: (Int) -> Unit,
-    onSelectOutputDevice: (Int) -> Unit
-) {
-    var expanded by remember { mutableStateOf(true) }
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-        tonalElevation = 2.dp
-    ) {
-        Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth().clickable { expanded = !expanded },
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                HarkText(
-                    text = "🔀  Sound routing",
-                    style = MaterialTheme.typography.titleSmall.copy(
-                        fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface
-                    )
-                )
-                Text(
-                    text = if (expanded) "Hide  ▾" else "Show  ▸",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
-            AnimatedVisibility(visible = expanded) {
-                Column(modifier = Modifier.padding(top = 12.dp)) {
-                    HarkText(
-                        text = "🎤 Microphone (listen with)",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    DeviceChips(
-                        options = inputDeviceOptions,
-                        selectedId = selectedInputDeviceId,
-                        onSelect = onSelectInputDevice
-                    )
-                    Spacer(modifier = Modifier.height(14.dp))
-                    HarkText(
-                        text = "🔊 Output (hear from)",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    DeviceChips(
-                        options = outputDeviceOptions,
-                        selectedId = selectedOutputDeviceId,
-                        onSelect = onSelectOutputDevice
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    HarkText(
-                        text = "Tip: keep mic and output on DIFFERENT devices to avoid howling. " +
-                               "Changing a device restarts the stream.",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-        }
-    }
-}
-
-/** A horizontally-scrolling row of selectable chips: "Auto" first, then each connected device. */
-@Composable
-private fun DeviceChips(
-    options: List<com.thivyanstudios.hark.audio.AudioDeviceOption>,
-    selectedId: Int,
-    onSelect: (Int) -> Unit
-) {
-    val auto = com.thivyanstudios.hark.audio.AudioDeviceOption(
-        com.thivyanstudios.hark.audio.AudioDeviceOption.AUTO, "Auto"
-    )
-    val rows = listOf(auto) + options
-    Row(
-        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        rows.forEach { opt ->
-            val selected = opt.id == selectedId ||
-                (opt.id == com.thivyanstudios.hark.audio.AudioDeviceOption.AUTO && selectedId <= 0)
-            FilterChip(
-                selected = selected,
-                onClick = { onSelect(opt.id) },
-                label = { Text(opt.label, maxLines = 1) }
-            )
-        }
-    }
-    if (options.isEmpty()) {
-        HarkText(
-            text = "No extra devices connected — using the phone.",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
     }
 }
 
@@ -566,247 +355,4 @@ private fun OutputRouteBadge(route: OutputRoute, streaming: Boolean, captionsOnl
             )
         }
     }
-}
-
-/**
- * Live audio controls under the mic: a "Boost" (max-volume) slider and a Left–Right
- * ear-balance slider. Both update immediately via DataStore -> service -> native engine.
- */
-@Composable
-private fun BoostControls(
-    boostGainDb: Float,
-    micInputGain: Float,
-    earBalance: Float,
-    noiseSuppressionLevel: Float,
-    dynamicsLevel: Float,
-    ownVoiceLevel: Float,
-    extraLoudness: Float,
-    deviceVolume: Float,
-    proximityFocus: Float,
-    onBoostChange: (Float) -> Unit,
-    onMicGainChange: (Float) -> Unit,
-    onEarBalanceChange: (Float) -> Unit,
-    onNoiseSuppressionChange: (Float) -> Unit,
-    onDynamicsChange: (Float) -> Unit,
-    onOwnVoiceChange: (Float) -> Unit,
-    onExtraLoudnessChange: (Float) -> Unit,
-    onProximityChange: (Float) -> Unit,
-    onDeviceVolumeChange: (Float) -> Unit,
-    onResetControls: () -> Unit
-) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        // Device (phone) volume — drives the system media volume. Local state keeps the
-        // drag smooth; re-seeds when the upstream value changes (e.g. hardware buttons).
-        var deviceVol by remember(deviceVolume) { mutableFloatStateOf(deviceVolume) }
-        LabeledPercentSlider(
-            label = "🔉 Device volume",
-            value = deviceVol,
-            onValueChange = { deviceVol = it; onDeviceVolumeChange(it) }
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            HarkText(
-                text = "🔊 Boost",
-                style = MaterialTheme.typography.labelLarge.copy(
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            )
-            HarkText(
-                text = "+${boostGainDb.roundToInt()} dB",
-                style = MaterialTheme.typography.labelLarge.copy(
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            )
-        }
-        Slider(
-            value = boostGainDb.coerceIn(
-                Constants.Preferences.MIN_BOOST_GAIN,
-                Constants.Preferences.MAX_BOOST_GAIN
-            ),
-            onValueChange = onBoostChange,
-            valueRange = Constants.Preferences.MIN_BOOST_GAIN..Constants.Preferences.MAX_BOOST_GAIN
-        )
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        // Microphone input sensitivity (dB).
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            HarkText(
-                text = "🎤 Microphone",
-                style = MaterialTheme.typography.labelLarge.copy(
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            )
-            HarkText(
-                text = "${if (micInputGain >= 0f) "+" else ""}${micInputGain.roundToInt()} dB",
-                style = MaterialTheme.typography.labelLarge.copy(
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            )
-        }
-        Slider(
-            value = micInputGain.coerceIn(-20f, 50f),
-            onValueChange = onMicGainChange,
-            valueRange = -20f..50f
-        )
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "◀ Left",
-                style = MaterialTheme.typography.labelMedium,
-                color = if (earBalance < -0.02f) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text(
-                text = "Ear balance",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text(
-                text = "Right ▶",
-                style = MaterialTheme.typography.labelMedium,
-                color = if (earBalance > 0.02f) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        Slider(
-            value = earBalance.coerceIn(-1f, 1f),
-            onValueChange = onEarBalanceChange,
-            valueRange = -1f..1f
-        )
-
-        Spacer(modifier = Modifier.height(8.dp))
-        LabeledPercentSlider(
-            label = "🛡 Noise suppression",
-            value = noiseSuppressionLevel,
-            onValueChange = onNoiseSuppressionChange
-        )
-
-        Spacer(modifier = Modifier.height(8.dp))
-        LabeledPercentSlider(
-            label = "📈 Dynamic compression",
-            value = dynamicsLevel,
-            onValueChange = onDynamicsChange
-        )
-
-        Spacer(modifier = Modifier.height(8.dp))
-        LabeledPercentSlider(
-            label = "🗣 My own voice reduction",
-            value = ownVoiceLevel,
-            onValueChange = onOwnVoiceChange
-        )
-
-        Spacer(modifier = Modifier.height(8.dp))
-        LabeledPercentSlider(
-            label = "🔥 Extra loudness",
-            value = extraLoudness,
-            onValueChange = onExtraLoudnessChange
-        )
-
-        Spacer(modifier = Modifier.height(8.dp))
-        // Mic focus: 0 = near (own voice), 0.5 = neutral, 1 = far (e.g. a TV).
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "👤 Near",
-                style = MaterialTheme.typography.labelMedium,
-                color = if (proximityFocus < 0.45f) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            HarkText(
-                text = "🎯 Mic focus",
-                style = MaterialTheme.typography.labelLarge.copy(
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            )
-            Text(
-                text = "Far 📺",
-                style = MaterialTheme.typography.labelMedium,
-                color = if (proximityFocus > 0.55f) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        Slider(
-            value = proximityFocus.coerceIn(0f, 1f),
-            onValueChange = onProximityChange,
-            valueRange = 0f..1f
-        )
-
-        Spacer(modifier = Modifier.height(16.dp))
-        // Reset everything back to defaults if the sliders get mixed up.
-        Surface(
-            onClick = onResetControls,
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp),
-            color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.6f)
-        ) {
-            HarkText(
-                text = "↺  Reset all controls",
-                style = MaterialTheme.typography.labelLarge.copy(
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onErrorContainer
-                ),
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 12.dp)
-            )
-        }
-    }
-}
-
-@Composable
-private fun LabeledPercentSlider(
-    label: String,
-    value: Float,
-    onValueChange: (Float) -> Unit
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        HarkText(
-            text = label,
-            style = MaterialTheme.typography.labelLarge.copy(
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-        )
-        HarkText(
-            text = "${(value.coerceIn(0f, 1f) * 100f).roundToInt()}%",
-            style = MaterialTheme.typography.labelLarge.copy(
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary
-            )
-        )
-    }
-    Slider(
-        value = value.coerceIn(0f, 1f),
-        onValueChange = onValueChange,
-        valueRange = 0f..1f
-    )
 }

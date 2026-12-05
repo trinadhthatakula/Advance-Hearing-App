@@ -28,7 +28,13 @@ import javax.inject.Singleton
 data class AudioDevices(val inputs: List<AudioDeviceOption> = emptyList(), val outputs: List<AudioDeviceOption> = emptyList())
 
 /** A selectable audio device. id matches AudioDeviceInfo.id; id == AUTO means system default. */
-data class AudioDeviceOption(val id: Int, val label: String, val type: Int = 0) {
+data class AudioDeviceOption(
+    val id: Int,
+    val label: String,
+    val type: Int = 0,
+    val description: String = "",
+    val isSystemInput: Boolean = false,
+) {
     companion object { const val AUTO = -1 }
 }
 
@@ -215,35 +221,20 @@ class AudioEngine @Inject constructor(
         applyToNative { nativeSetOutputDeviceId(it, deviceId) }
     }
 
-    private fun deviceTypeLabel(type: Int): String = when (type) {
-        android.media.AudioDeviceInfo.TYPE_BUILTIN_MIC -> "Phone mic"
-        android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "Phone speaker"
-        android.media.AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> "Earpiece"
-        android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> "Bluetooth (mic/call)"
-        android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP -> "Bluetooth"
-        android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET -> "Wired headset"
-        android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> "Wired headphones"
-        android.media.AudioDeviceInfo.TYPE_USB_HEADSET, android.media.AudioDeviceInfo.TYPE_USB_DEVICE,
-        android.media.AudioDeviceInfo.TYPE_USB_ACCESSORY -> "USB"
-        android.media.AudioDeviceInfo.TYPE_HEARING_AID -> "Hearing aid"
-        else -> if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
-            (type == android.media.AudioDeviceInfo.TYPE_BLE_HEADSET ||
-             type == android.media.AudioDeviceInfo.TYPE_BLE_SPEAKER)) "Bluetooth LE" else "Other"
-    }
-
     /** Selectable input (mic) devices, each with its AudioDeviceInfo id. */
     fun connectedInputDeviceOptions(): List<AudioDeviceOption> = try {
         audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS)
-            .map { AudioDeviceOption(it.id, "${it.productName} • ${deviceTypeLabel(it.type)}", it.type) }
             .distinctBy { it.id }
+            .map { audioInputOption(it.id, it.type, it.address, it.productName.toString()) }
+            .distinguishMatchingInputLabels()
     } catch (e: Exception) { emptyList() }
 
     /** Selectable output (sound) devices, each with its AudioDeviceInfo id. */
     fun connectedOutputDeviceOptions(): List<AudioDeviceOption> = try {
         audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
             .filter { it.type != android.media.AudioDeviceInfo.TYPE_TELEPHONY }
-            .map { AudioDeviceOption(it.id, "${it.productName} • ${deviceTypeLabel(it.type)}", it.type) }
             .distinctBy { it.id }
+            .map { audioOutputOption(it.id, it.type, it.productName.toString()) }
     } catch (e: Exception) { emptyList() }
 
     fun setNoiseSuppressionEnabled(enabled: Boolean) {

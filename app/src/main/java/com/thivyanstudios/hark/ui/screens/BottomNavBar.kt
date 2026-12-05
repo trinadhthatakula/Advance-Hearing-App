@@ -18,11 +18,8 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -62,19 +59,16 @@ fun BottomNavBar(
     showCaptions: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val navigationBarsPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(bottom = 24.dp + navigationBarsPadding, start = 24.dp, end = 24.dp),
+            .padding(horizontal = 24.dp),
         contentAlignment = Alignment.Center
     ) {
         Surface(
             modifier = Modifier
                 .widthIn(max = 440.dp)
-                .fillMaxWidth()
-                .heightIn(min = 64.dp),
+                .fillMaxWidth(),
             shape = RoundedCornerShape(34.dp),
             color = MaterialTheme.colorScheme.surfaceVariant,
             tonalElevation = 8.dp,
@@ -193,6 +187,7 @@ fun AnimatedNavigationBarItem(
                 }
                 onClick()
             }
+            .heightIn(min = 64.dp)
             .padding(horizontal = 3.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center
     ) {

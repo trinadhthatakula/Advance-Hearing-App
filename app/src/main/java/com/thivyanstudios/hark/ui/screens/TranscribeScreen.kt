@@ -26,6 +26,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.thivyanstudios.hark.service.CaptionStatus
@@ -42,7 +43,8 @@ fun TranscribeScreen(
     onSave: () -> Unit,
     captionStatus: CaptionStatus,
     onShareTranscription: (String) -> Unit,
-    fontSize: Float = 22f
+    fontSize: Float = 22f,
+    navigationClearance: Dp = 0.dp
 ) {
     var confirmDiscard by remember { mutableStateOf(false) }
     val scrollState = rememberScrollState()
@@ -64,7 +66,9 @@ fun TranscribeScreen(
         },
         bottomBar = {
             if (transcription.isNotBlank()) {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                Column(
+                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = navigationClearance + 8.dp)
+                ) {
                     Text("Stopping listening saves the remaining captions to History.", style = MaterialTheme.typography.bodySmall)
                     FlowRow {
                         TextButton(onClick = onSave) { Text("Save to History") }
@@ -84,6 +88,7 @@ fun TranscribeScreen(
                 .fillMaxSize()
                 .padding(paddingValues)
                 .background(MaterialTheme.colorScheme.background)
+                .padding(bottom = if (transcription.isBlank()) navigationClearance else 0.dp)
         ) {
             if (transcription.isEmpty()) {
                 Column(

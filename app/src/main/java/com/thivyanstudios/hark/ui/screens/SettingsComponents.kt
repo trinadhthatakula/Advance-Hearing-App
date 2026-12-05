@@ -1,5 +1,14 @@
 package com.thivyanstudios.hark.ui.screens
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -164,7 +173,8 @@ fun SettingsSwitchRow(
                 if (hapticFeedbackEnabled) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 onCheckedChange(it)
             }
-            .padding(vertical = 12.dp)
+            .heightIn(min = 52.dp)
+            .padding(horizontal = 14.dp, vertical = 4.dp)
             .alpha(if (enabled) 1f else 0.5f),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
@@ -178,7 +188,7 @@ fun SettingsSwitchRow(
         Spacer(modifier = Modifier.width(16.dp))
         HarkText(
             text = text,
-            style = MaterialTheme.typography.bodyLarge,
+            style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier
                 .weight(1f)
                 .padding(end = 16.dp)
@@ -203,5 +213,60 @@ fun SettingsSwitchRow(
                 uncheckedTrackColor = MaterialTheme.colorScheme.surfaceVariant,
             )
         )
+    }
+}
+
+internal val SettingsCardShape = RoundedCornerShape(16.dp)
+
+@Composable
+internal fun SettingsGroup(
+    title: String,
+    headerAction: @Composable () -> Unit = {},
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(title, modifier = Modifier.weight(1f).padding(start = 4.dp).semantics { heading() },
+                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+            headerAction()
+        }
+        Surface(shape = SettingsCardShape, color = MaterialTheme.colorScheme.surfaceContainer) {
+            Column(Modifier.fillMaxWidth(), content = content)
+        }
+    }
+}
+
+@Composable
+internal fun SettingsHint(text: String, modifier: Modifier = Modifier) {
+    Text(text, modifier = modifier, style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
+internal fun SettingsRowText(title: String, supportingText: String, modifier: Modifier = Modifier) {
+    Column(modifier) {
+        Text(title, style = MaterialTheme.typography.titleSmall)
+        if (supportingText.isNotEmpty()) SettingsHint(supportingText)
+    }
+}
+
+@Composable
+internal fun SettingsLink(
+    title: String,
+    detail: String,
+    icon: ImageVector,
+    modifier: Modifier = Modifier,
+    trailing: ImageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick)
+            .heightIn(min = 52.dp).padding(horizontal = 14.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
+        SettingsRowText(title, detail, Modifier.weight(1f))
+        Icon(trailing, null, Modifier.size(20.dp))
     }
 }

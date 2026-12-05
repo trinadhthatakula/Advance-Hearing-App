@@ -6,6 +6,10 @@ object Constants {
         const val ROUTE_TRANSCRIBE = "transcribe"
         const val ROUTE_HISTORY = "history"
         const val ROUTE_SETTINGS = "settings"
+        const val ROUTE_CAPTION_SETTINGS = "settings/captions"
+        const val ROUTE_TRANSCRIPTION_MODELS = "settings/captions/models"
+
+        val topLevelRoutes = setOf(ROUTE_HOME, ROUTE_TRANSCRIBE, ROUTE_HISTORY, ROUTE_SETTINGS)
     }
 
     object Preferences {
