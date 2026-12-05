@@ -5,15 +5,21 @@
 #include <sys/stat.h>
 #include <fstream>
 #include <mutex>
+#include <atomic>
 #include <cmath>
 #include <algorithm>
-#include "whisper/whisper.h"
-#include "whisper/ggml.h"
-#include "whisper/ggml-cpu.h"
+#include "whisper.h"
+#include "ggml.h"
 
 #define LOG_TAG "WhisperBridge"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
+
+static std::atomic<bool> inferenceInterrupted{false};
+extern "C" JNIEXPORT void JNICALL
+Java_com_thivyanstudios_hark_audio_AudioEngine_nativeSetInferenceInterrupted(JNIEnv*, jobject, jboolean interrupted) {
+    inferenceInterrupted.store(interrupted);
+}
 
 static std::mutex g_whisper_mutex;
 static struct whisper_context * g_whisper_ctx = nullptr;
@@ -127,6 +133,7 @@ Java_com_thivyanstudios_hark_audio_AudioEngine_nativeTranscribe(JNIEnv *env, job
 
     // AGGRESSIVE Stability Settings
     whisper_full_params params = whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
+    params.abort_callback = [](void*) { return inferenceInterrupted.load(); };
     params.print_progress = false;
     params.print_special = false;
     params.print_realtime = false;

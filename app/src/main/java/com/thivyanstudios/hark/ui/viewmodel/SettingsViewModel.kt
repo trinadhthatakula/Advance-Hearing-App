@@ -8,8 +8,6 @@ import android.database.ContentObserver
 import android.os.Handler
 import android.os.Looper
 import androidx.core.content.FileProvider
-import androidx.lifecycle.DefaultLifecycleObserver
-import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.thivyanstudios.hark.BuildConfig
@@ -24,8 +22,8 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
@@ -49,7 +47,6 @@ class SettingsViewModel @Inject constructor(
     private val _isNoiseSuppressionSupported = MutableStateFlow(true)
     private val _isDynamicsProcessingSupported = MutableStateFlow(true)
     private val _isDeveloperOptionsEnabled = MutableStateFlow(false)
-    private var activeModelIdAtStart: String? = null
 
     private val devSettingsObserver by lazy {
         object : ContentObserver(Handler(Looper.getMainLooper())) {
@@ -76,9 +73,6 @@ class SettingsViewModel @Inject constructor(
             }
             
             updateDeveloperOptionsStatus()
-            
-            // Capture the model ID currently in preferences as the "active" one for this session
-            activeModelIdAtStart = userPreferencesRepository.userPreferencesFlow.first().selectedModelId
         }
 
         // Only register if we're not in a unit test environment
@@ -121,30 +115,15 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    val uiState: StateFlow<SettingsUiState> = combine(
-        userPreferencesRepository.userPreferencesFlow,
-        _versionName,
-        _isNoiseSuppressionSupported,
-        _isDynamicsProcessingSupported,
-        _isDeveloperOptionsEnabled,
-        whisperModelManager.downloadProgress,
-        whisperModelManager.modelStoreUpdateTrigger
-    ) { args ->
-        val prefs = args[0] as com.thivyanstudios.hark.data.model.UserPreferences
-        val version = args[1] as String
-        val nsSupported = args[2] as Boolean
-        val dpSupported = args[3] as Boolean
-        val devEnabled = args[4] as Boolean
-        val progress = args[5] as Map<String, Float>
-        // args[6] is the refresh trigger, we just use it to react to changes
+    private val downloadErrors = MutableStateFlow<Set<String>>(emptySet())
+    private val features = combine(_versionName, _isNoiseSuppressionSupported, _isDynamicsProcessingSupported, _isDeveloperOptionsEnabled) {
+        version, noise, dynamics, developer ->
+        SettingsUiState(versionName = version, isNoiseSuppressionSupported = noise,
+            isDynamicsProcessingSupported = dynamics, isDeveloperOptionsEnabled = developer)
+    }
 
-        val downloadedIds = whisperModelManager.availableModels
-            .filter { whisperModelManager.isModelDownloaded(it) }
-            .map { it.id }
-            .toSet()
-
-        SettingsUiState(
-            versionName = version,
+    private val settings = combine(userPreferencesRepository.userPreferencesFlow, audioEngine.devices, features) { prefs, devices, support ->
+        support.copy(
             hapticFeedbackEnabled = prefs.hapticFeedbackEnabled,
             keepScreenOn = prefs.keepScreenOn,
             disableHearingAidPriority = prefs.disableHearingAidPriority,
@@ -156,9 +135,8 @@ class SettingsViewModel @Inject constructor(
             showTranscription = prefs.showTranscription,
             allowBackground = prefs.allowBackground,
             useBuiltInMicOnly = prefs.useBuiltInMicOnly,
-            inputDevices = audioEngine.connectedInputDevices(),
-            inputDeviceOptions = audioEngine.connectedInputDeviceOptions(),
-            outputDeviceOptions = audioEngine.connectedOutputDeviceOptions(),
+            inputDeviceOptions = devices.inputs,
+            outputDeviceOptions = devices.outputs,
             selectedInputDeviceId = prefs.inputDeviceId,
             selectedOutputDeviceId = prefs.outputDeviceId,
             whisperThreads = prefs.whisperThreads,
@@ -168,12 +146,12 @@ class SettingsViewModel @Inject constructor(
             transcriptionFontSize = prefs.transcriptionFontSize,
             selectedModelId = prefs.selectedModelId,
             availableModels = whisperModelManager.availableModels,
-            downloadedModelIds = downloadedIds,
-            downloadProgress = progress,
-            isNoiseSuppressionSupported = nsSupported,
-            isDynamicsProcessingSupported = dpSupported,
-            isDeveloperOptionsEnabled = devEnabled
         )
+    }
+
+    val uiState = combine(settings, whisperModelManager.downloadedIds, whisperModelManager.downloadProgress, downloadErrors) {
+        state, ids, progress, errors ->
+        state.copy(downloadedModelIds = ids, downloadProgress = progress, downloadErrors = errors)
     }
     .stateIn(
         scope = viewModelScope,
@@ -298,7 +276,15 @@ class SettingsViewModel @Inject constructor(
     fun downloadModel(modelId: String) {
         val model = whisperModelManager.availableModels.find { it.id == modelId } ?: return
         viewModelScope.launch {
-            whisperModelManager.downloadModel(model)
+            downloadErrors.update { it - modelId }
+            if (!whisperModelManager.downloadModel(model)) {
+                downloadErrors.update { it + modelId }
+            } else {
+                val selected = userPreferencesRepository.userPreferencesFlow.first().selectedModelId
+                if (selected !in whisperModelManager.downloadedIds.first()) {
+                    userPreferencesRepository.setSelectedModelId(modelId)
+                }
+            }
         }
     }
 
@@ -334,7 +320,6 @@ class SettingsViewModel @Inject constructor(
     }
 
     override fun onCleared() {
-        super.onCleared()
         try {
             application.contentResolver.unregisterContentObserver(devSettingsObserver)
         } catch (e: Exception) {

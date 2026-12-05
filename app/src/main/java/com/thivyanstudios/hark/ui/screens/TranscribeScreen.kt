@@ -9,7 +9,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -27,8 +26,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.thivyanstudios.hark.service.CaptionStatus
 import com.thivyanstudios.hark.R
 import com.thivyanstudios.hark.ui.SoundEvent
 import com.thivyanstudios.hark.ui.theme.HarkText
@@ -39,9 +40,13 @@ fun TranscribeScreen(
     transcription: String,
     activeSoundEvents: List<SoundEvent>,
     onClearTranscription: () -> Unit,
+    onSave: () -> Unit,
+    captionStatus: CaptionStatus,
     onShareTranscription: (String) -> Unit,
-    fontSize: Float = 22f
+    fontSize: Float = 22f,
+    navigationClearance: Dp = 0.dp
 ) {
+    var confirmDiscard by remember { mutableStateOf(false) }
     val scrollState = rememberScrollState()
     val clipboardManager = LocalClipboardManager.current
     var showCopyFeedback by remember { mutableStateOf(false) }
@@ -55,61 +60,24 @@ fun TranscribeScreen(
 
     Scaffold(
         topBar = {
-            if (isStreaming) {
+            if (isStreaming && captionStatus == CaptionStatus.Ready) {
                 TranscriptionHeader()
             }
         },
-        floatingActionButton = {
-            if (transcription.isNotEmpty()) {
-                val navigationBarsPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        bottomBar = {
+            if (transcription.isNotBlank()) {
                 Column(
-                    modifier = Modifier.padding(bottom = 100.dp + navigationBarsPadding), // Lift FABs above the floating navbar
-                    horizontalAlignment = Alignment.End,
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = navigationClearance + 8.dp)
                 ) {
-                    AnimatedVisibility(
-                        visible = showCopyFeedback,
-                        enter = fadeIn(),
-                        exit = fadeOut()
-                    ) {
-                        Surface(
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            shape = RoundedCornerShape(8.dp),
-                            tonalElevation = 4.dp
-                        ) {
-                            Text(
-                                "Copied!",
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                style = MaterialTheme.typography.labelMedium
-                            )
-                        }
-                    }
-                    
-                    FloatingActionButton(
-                        onClick = onClearTranscription,
-                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer
-                    ) {
-                        Icon(Icons.Default.DeleteOutline, contentDescription = "Clear transcription")
-                    }
-
-                    FloatingActionButton(
-                        onClick = { onShareTranscription(transcription) },
-                        containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onTertiaryContainer
-                    ) {
-                        Icon(Icons.Default.Share, contentDescription = "Share transcription")
-                    }
-
-                    FloatingActionButton(
-                        onClick = {
+                    Text("Stopping listening saves the remaining captions to History.", style = MaterialTheme.typography.bodySmall)
+                    FlowRow {
+                        TextButton(onClick = onSave) { Text("Save to History") }
+                        TextButton(onClick = { confirmDiscard = true }) { Text("Discard") }
+                        TextButton(onClick = { onShareTranscription(transcription) }) { Text("Share") }
+                        TextButton(onClick = {
                             clipboardManager.setText(AnnotatedString(transcription))
                             showCopyFeedback = true
-                        },
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary
-                    ) {
-                        Icon(Icons.Default.ContentCopy, contentDescription = "Copy text")
+                        }) { Text(if (showCopyFeedback) "Copied" else "Copy") }
                     }
                 }
             }
@@ -120,6 +88,7 @@ fun TranscribeScreen(
                 .fillMaxSize()
                 .padding(paddingValues)
                 .background(MaterialTheme.colorScheme.background)
+                .padding(bottom = if (transcription.isBlank()) navigationClearance else 0.dp)
         ) {
             if (transcription.isEmpty()) {
                 Column(
@@ -130,8 +99,13 @@ fun TranscribeScreen(
                     verticalArrangement = Arrangement.Center
                 ) {
                     val icon = Icons.Rounded.RecordVoiceOver
-                    val title = if (isStreaming) stringResource(R.string.transcribe_empty_text) else stringResource(R.string.transcribe_mic_off)
-                    val subtitle = if (isStreaming) "Speak clearly to begin real-time transcription" else "Tap the mic on Stream to start"
+                    val title = when {
+                        !isStreaming -> stringResource(R.string.transcribe_mic_off)
+                        captionStatus == CaptionStatus.Ready -> stringResource(R.string.transcribe_empty_text)
+                        captionStatus == CaptionStatus.Loading -> "Preparing live captions"
+                        else -> "Captions unavailable"
+                    }
+                    val subtitle = if (captionStatus == CaptionStatus.Ready) "Speak to begin. Stopping listening saves captions to History." else captionStatus.description()
 
                     Icon(
                         imageVector = icon,
@@ -143,7 +117,7 @@ fun TranscribeScreen(
                     HarkText(
                         text = title,
                         style = MaterialTheme.typography.headlineSmall.copy(
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center
                         )
                     )
@@ -151,7 +125,7 @@ fun TranscribeScreen(
                     HarkText(
                         text = subtitle,
                         style = MaterialTheme.typography.bodyMedium.copy(
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center
                         )
                     )
@@ -179,17 +153,16 @@ fun TranscribeScreen(
                         }
                     }
                     
-                    Spacer(modifier = Modifier.height(180.dp)) // Leave room for navbar and FAB
+                    Spacer(modifier = Modifier.height(48.dp))
                 }
             }
 
             // Sound Event Applets at the bottom
-            val navigationBarsPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .fillMaxWidth()
-                    .padding(bottom = 100.dp + navigationBarsPadding, start = 16.dp, end = 80.dp) // Adjusted to be above navbar
+                    .padding(bottom = 12.dp, start = 16.dp, end = 80.dp) // Adjusted to be above navbar
             ) {
                 AnimatedVisibility(
                     visible = activeSoundEvents.isNotEmpty(),
@@ -219,6 +192,13 @@ fun TranscribeScreen(
                     )
             )
         }
+    }
+
+    if (confirmDiscard) {
+        AlertDialog(onDismissRequest = { confirmDiscard = false }, title = { Text("Discard live captions?") },
+            text = { Text("These captions will be removed without adding them to History.") },
+            confirmButton = { TextButton(onClick = { onClearTranscription(); confirmDiscard = false }) { Text("Discard") } },
+            dismissButton = { TextButton(onClick = { confirmDiscard = false }) { Text("Cancel") } })
     }
 
     if (showCopyFeedback) {
@@ -254,7 +234,7 @@ fun TranscriptionHeader() {
             Text(
                 text = "Live Transcription",
                 style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }

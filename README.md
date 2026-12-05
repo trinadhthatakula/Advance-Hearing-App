@@ -12,7 +12,7 @@
 
 <p align="center">
   <img alt="Android 9+" src="https://img.shields.io/badge/Android-9%2B_(API_28)-3ddc84?style=for-the-badge&logo=android&logoColor=white">
-  <img alt="arm64-v8a only" src="https://img.shields.io/badge/ABI-arm64--v8a-555?style=for-the-badge">
+  <img alt="arm64-v8a and x86_64" src="https://img.shields.io/badge/ABI-arm64--v8a%20%7C%20x86__64-555?style=for-the-badge">
   <img alt="Kotlin and C++" src="https://img.shields.io/badge/Kotlin_%2B_C%2B%2B-Compose_%2B_Oboe-7f52ff?style=for-the-badge&logo=kotlin&logoColor=white">
   <img alt="BSD 3-Clause licence" src="https://img.shields.io/badge/License-BSD_3--Clause-4caf50?style=for-the-badge">
 </p>
@@ -52,7 +52,8 @@ DataStore and whisper.cpp captions. Changed or added here:
 | v1.3.0 | [Releases](https://github.com/ashokvarmamatta/Advance-Hearing-App/releases/tag/v1.3.0) — `AdvanceHearing-v1.3.0.apk` | older: none of the v1.4.0 audio fixes |
 
 To install an APK: copy it to the phone, open it, and allow "install unknown apps" for the app you opened it
-with. Requirements: Android 9 or newer, a 64-bit ARM phone (`arm64-v8a`; the APK has no other ABI). No account.
+with. The linked v1.4.0 APK requires Android 9 or newer on a 64-bit ARM device. Builds from the current source
+also include `x86_64` for compatible Chromebooks and emulators. No account.
 
 ## Use it
 
@@ -96,15 +97,14 @@ Captured on a Redmi `2311DRK48I` (Android 16) running v1.4.0. The sliders show t
 |---|---|
 | `RECORD_AUDIO` | the microphone is the input |
 | `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MICROPHONE` | keeps listening with the screen off |
-| `POST_NOTIFICATIONS` | the notification a foreground service must show |
+| `POST_NOTIFICATIONS` | optional notification drawer visibility while listening |
 | `WAKE_LOCK` | keeps the CPU awake while streaming |
 | `MODIFY_AUDIO_SETTINGS` | the device-volume slider and audio routing |
-| `BLUETOOTH`, `BLUETOOTH_ADMIN`, `BLUETOOTH_CONNECT` | listing and routing to Bluetooth devices |
 | `INTERNET` | downloading a Whisper caption model; nothing else |
 
 Audio is processed on the phone and is not uploaded. The only network code is the model download in
 `WhisperModelManager.kt`, which fetches from `huggingface.co/ggerganov/whisper.cpp`. Recordings made with the
-Record button stay in the app's private storage until you export them.
+Record button stay in private storage until you export them. Export lets you choose a previous take after restarting the app. Android backup and device transfer include only DataStore settings. Captions are saved to History when listening stops. Save to History and Discard are also available during capture.
 
 ## What the app does to the sound
 
@@ -123,23 +123,11 @@ in full-duplex mode at 48 kHz.
 An earlier version raised the media volume on start and could feed the phone speaker back into its own
 microphone. v1.4.0 removes all three causes:
 
-- the app never changes the media volume;
+- starting a listening session preserves the media volume you set;
 - there is no fallback engine — if the native engine cannot start, nothing plays;
 - output is muted when it would go to the phone's own speaker or earpiece, including when you pick one by hand.
 
-<!-- src: app/src/main/java/com/thivyanstudios/hark/service/AudioStreamingService.kt -->
-```kotlin
-private fun applyOutputSafety(route: OutputRoute) {
-    val unsafe = !route.isConnected || pinnedOutputIsBuiltIn ||
-        route.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER ||
-        route.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
-    audioEngine.setOutputMuted(unsafe)
-    if (unsafe && _isStreaming.value) {
-        audioEngine.sendError("No earphones connected: sound output is muted to prevent feedback.")
-    }
-}
-```
-Full code: [AudioStreamingService.kt, lines 324–332](app/src/main/java/com/thivyanstudios/hark/service/AudioStreamingService.kt#L324-L332)
+The native stream opens muted. The service resolves Oboe’s routed device ID and approves a recognized external output. The audio callback checks that the current route still matches that approval before writing playback samples. An unknown, mirrored or built-in route stays muted. Capture and recording continue.
 
 ## How it works
 
@@ -171,8 +159,9 @@ oboe::DataCallbackResult HarkAudioEngine::processDuplex(
         mChain.process(mDryBuf, mWetBuf, n, params, mOutL, mOutR);
     }
 
-    // Muted: the processed signal is still recorded and metered, but nothing is played.
-    const bool muted = mOutputMuted.load(std::memory_order_acquire);
+    // A muted stream may still record the processed signal. The playback meter stays at zero.
+    const int32_t route = routedOutput();
+    const bool muted = route <= 0 || route != mApprovedDevice.load();
     for (int i = 0; i < n; ++i) {
         float l = mOutL[i];
         float r = mOutR[i];
@@ -346,15 +335,15 @@ whether the worker thread keeps up (the app logs this as `denoiserMissedFrames` 
 
 ## Live captions
 
-Turn on **Show transcription tabs** in Settings and download a model. The microphone feed is low-passed at 7 kHz,
+Turn on **Enable live captions** in Settings and download a model. The microphone feed is low-passed at 7 kHz,
 resampled to 16 kHz and passed to whisper.cpp on the phone.
 
 | Model | Download size |
 |---|---|
-| Tiny (Fastest) — `ggml-tiny.en-q8_0` | 31 MB |
-| Base (Standard) — `ggml-base-q8_0` | 77 MB |
-| Base English (Improved) — `ggml-base.en-q8_0` | 77 MB |
-| Turbo (Flagship Only) — `ggml-large-v3-turbo-q5_0` | 550 MB |
+| Tiny (Fastest) — `ggml-tiny.en-q8_0` | 41.5 MiB |
+| Base (Standard) — `ggml-base-q8_0` | 78.0 MiB |
+| Base English (Improved) — `ggml-base.en-q8_0` | 78.0 MiB |
+| Turbo (Flagship Only) — `ggml-large-v3-turbo-q5_0` | 547.4 MiB |
 
 ## Build
 
@@ -363,18 +352,18 @@ $ ./gradlew :app:assembleDebug
 $ ./gradlew :app:testDebugUnitTest
 ```
 
-The APK lands in `app/build/outputs/apk/debug/`. The native build needs NDK `29.0.14206865` and CMake `3.22.1`;
+The APK lands in `app/build/outputs/apk/debug/`. The native build needs NDK `31.0.16996043` and CMake `4.1.2`;
 the first build compiles the 724,231-line RNNoise weight table and takes several minutes. Exact setup:
 [docs/BUILD.md](docs/BUILD.md).
 
 | Tool | Version (from the build files) |
 |---|---|
-| Android Gradle Plugin | 9.2.1 |
-| Kotlin | 2.3.10 |
-| Compose BOM | 2026.02.01 |
-| Oboe | 1.10.0 |
-| Hilt | 2.59.2 |
-| compileSdk / minSdk | 36 / 28 |
+| Android Gradle Plugin | 9.5.3 |
+| Kotlin | 2.5.0 |
+| Compose BOM | 2026.12.00 |
+| Oboe | 1.11.2 |
+| Hilt | 2.61 |
+| compileSdk / minSdk | 37.2 / 28 |
 
 ## Structure
 
@@ -386,7 +375,7 @@ the first build compiles the 724,231-line RNNoise weight table and takes several
 | `app/src/main/cpp/jni_bridge.cpp`, `whisper_bridge.cpp` | Kotlin ↔ C++ | 474 |
 | `app/src/main/cpp/wav_recorder.h` | lock-free WAV recording for the Record button | 106 |
 | `app/src/main/cpp/tests/` | offline harness (C++ runner + Python measurements) | 338 |
-| `app/src/main/cpp/enhance/rnnoise/`, `whisper/` | vendored RNNoise (32 files) and whisper.cpp / ggml (78 files) | — |
+| `app/src/main/cpp/enhance/rnnoise/`, `whisper/` | vendored RNNoise and the whisper.cpp / ggml CPU sources | — |
 | `app/src/main/java/…/hark/audio/` | engine wrapper, device lists, output routes | 1,092 |
 | `app/src/main/java/…/hark/service/` | foreground service: start/stop, routing, safety, captions loop | 835 |
 | `app/src/main/java/…/hark/ui/` | Compose screens and view-models | 3,601 |
@@ -395,8 +384,12 @@ the first build compiles the 724,231-line RNNoise weight table and takes several
 The app is Kotlin with Jetpack Compose, Hilt for dependency injection, Room for caption history and DataStore for
 settings.
 
+## Contributing and security
+
+For development setup and pull requests, see the [contribution guide](CONTRIBUTING.md). To report a vulnerability privately, see the [security policy](SECURITY.md).
+
 ## Credits and licence
 
 Based on [HARK](https://github.com/thivyan-studios/hark-app) by Thivyan Pillay (Thivyan Studios). BSD 3-Clause — see [LICENSE](LICENSE). Bundled: [RNNoise](https://github.com/xiph/rnnoise) — its licence is in
 [`app/src/main/cpp/enhance/rnnoise/COPYING`](app/src/main/cpp/enhance/rnnoise/COPYING) — and
-[whisper.cpp](https://github.com/ggerganov/whisper.cpp) / ggml, whose licence file is not yet vendored in this repo.
+[whisper.cpp](https://github.com/ggml-org/whisper.cpp) / ggml, distributed under the [vendored MIT licence](app/src/main/cpp/whisper/LICENSE).

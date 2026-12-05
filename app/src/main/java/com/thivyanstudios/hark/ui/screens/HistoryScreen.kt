@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.thivyanstudios.hark.data.local.TranscriptionEntity
@@ -29,7 +30,8 @@ fun HistoryScreen(
     history: List<TranscriptionEntity>,
     onDeleteAll: () -> Unit,
     onDeleteById: (Long) -> Unit,
-    onShare: (String) -> Unit
+    onShare: (String) -> Unit,
+    navigationClearance: Dp = 0.dp
 ) {
     Scaffold(
         topBar = {
@@ -75,7 +77,7 @@ fun HistoryScreen(
         ) {
             if (history.isEmpty()) {
                 Column(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().padding(bottom = navigationClearance),
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
@@ -89,13 +91,13 @@ fun HistoryScreen(
                     HarkText(
                         text = "No history yet",
                         style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(20.dp, 8.dp, 20.dp, 120.dp),
+                    contentPadding = PaddingValues(20.dp, 8.dp, 20.dp, navigationClearance + 16.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     items(history, key = { it.id }) { item ->
@@ -159,7 +161,7 @@ fun HistoryItem(
                     Icon(
                         Icons.Default.Delete,
                         contentDescription = "Delete",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(18.dp)
                     )
                 }

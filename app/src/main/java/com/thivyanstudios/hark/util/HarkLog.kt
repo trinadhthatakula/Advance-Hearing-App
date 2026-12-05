@@ -7,8 +7,6 @@ import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import android.bluetooth.BluetoothAdapter
-import android.bluetooth.BluetoothManager
 import android.os.Build
 import android.provider.Settings
 
@@ -16,7 +14,7 @@ object HarkLog {
     private const val TAG = "HarkLog"
     private const val LOG_FILE_NAME = "hark_session_log.txt"
     private var logFile: File? = null
-    private val dateFormat = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.getDefault())
+    private val dateFormat = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.ROOT)
 
     fun init(context: Context) {
         logFile = File(context.filesDir, LOG_FILE_NAME)
@@ -29,19 +27,10 @@ object HarkLog {
     }
 
     private fun logSystemInfo(context: Context) {
-        val bluetoothManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
-        val bluetoothAdapter = bluetoothManager.adapter
-        val bluetoothStatus = when {
-            bluetoothAdapter == null -> "Not Supported"
-            bluetoothAdapter.isEnabled -> "Enabled"
-            else -> "Disabled"
-        }
-
         val info = """
             --- System Info ---
             Device: ${Build.MANUFACTURER} ${Build.MODEL}
             Android Version: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})
-            Bluetooth Status: $bluetoothStatus
             Airplane Mode: ${if (isAirplaneModeOn(context)) "On" else "Off"}
             -------------------
         """.trimIndent()

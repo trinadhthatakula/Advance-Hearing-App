@@ -15,10 +15,6 @@ data class MainUiState(
     val extraLoudness: Float = 0f,         // 0..1
     val deviceVolume: Float = 0f,          // phone media volume 0..1
     val proximityFocus: Float = 0.5f,      // 0 near .. 0.5 neutral .. 1 far
-    val inputDeviceOptions: List<com.thivyanstudios.hark.audio.AudioDeviceOption> = emptyList(),
-    val outputDeviceOptions: List<com.thivyanstudios.hark.audio.AudioDeviceOption> = emptyList(),
-    val selectedInputDeviceId: Int = -1,
-    val selectedOutputDeviceId: Int = -1,
     val showTranscription: Boolean = true,
     val hapticFeedbackEnabled: Boolean = false,
     val keepScreenOn: Boolean = false,
@@ -26,10 +22,8 @@ data class MainUiState(
     val transcriptModeEnabled: Boolean = false,
     val transcription: String = "",
     val activeSoundEvents: List<SoundEvent> = emptyList(),
-    val audioLevel: Float = 0f, // Normalized 0.0 to 1.0
-    val soundHue: Float = 0f,   // 0..1 sound-character hue for waveform colouring
+    val captionStatus: com.thivyanstudios.hark.service.CaptionStatus = com.thivyanstudios.hark.service.CaptionStatus.Idle,
     val isLoading: Boolean = true,
-    val isModelAvailable: Boolean = false,
     val history: List<com.thivyanstudios.hark.data.local.TranscriptionEntity> = emptyList()
 )
 
@@ -37,3 +31,5 @@ data class SoundEvent(
     val label: String,
     val timestamp: Long = System.currentTimeMillis()
 )
+
+data class AudioMeters(val microphone: Float = 0f, val playback: Float = 0f, val hue: Float = 0f)

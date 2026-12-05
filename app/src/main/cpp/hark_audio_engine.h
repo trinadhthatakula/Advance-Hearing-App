@@ -16,9 +16,20 @@ namespace oboe {
     class FifoBuffer;
 }
 
+// Updated by Oboe on in-place route changes. Unknown and mirrored routes stay silent.
+class MonitorRoute : public oboe::AudioStreamRoutingCallback, public oboe::AudioStreamErrorCallback {
+public:
+    std::atomic<int32_t> device{-1};
+    std::atomic<bool> disconnected{false};
+    void onErrorAfterClose(oboe::AudioStream*, oboe::Result error) override;
+    void onRoutingChanged(oboe::AudioStream*, const int32_t* ids, int32_t count) override {
+        device.store(count == 1 ? ids[0] : 0);
+    }
+};
+
 class HarkDuplex; // FullDuplexStream subclass defined in the .cpp
 
-class HarkAudioEngine : public oboe::AudioStreamErrorCallback {
+class HarkAudioEngine {
 public:
     HarkAudioEngine();
     ~HarkAudioEngine();
@@ -55,7 +66,9 @@ public:
     // Silence the monitor output while still capturing, processing, metering and
     // recording. Used whenever the output is the phone's own loudspeaker (mic + speaker
     // in one body = feedback howl), and for measurement runs.
-    void setOutputMuted(bool muted);
+    int32_t routedOutput() const { return mRoute->disconnected.load() ? -2 : mRoute->device.load(); }
+    void approveOutput(int32_t id) { mApprovedDevice.store(id); }
+    float playbackLevel() const { return mPlaybackLevel.load(); }
 
     // When enabled (BEFORE start), the output stream allocates an audio session id so
     // Java audio effects (LoudnessEnhancer, DynamicsProcessing) can attach. This may
@@ -74,9 +87,6 @@ public:
     oboe::DataCallbackResult processDuplex(
             const float *input, int numInputFrames,
             float *output, int numOutputFrames);
-
-    // From oboe::AudioStreamErrorCallback
-    void onErrorAfterClose(oboe::AudioStream *audioStream, oboe::Result error) override;
 
 private:
     std::shared_ptr<oboe::AudioStream> mInStream;
@@ -103,7 +113,9 @@ private:
     int32_t mOutputSessionId = -1;
     std::atomic<float> mProximityFocus{0.0f}; // -1 far .. +1 near
     std::atomic<float> mOwnVoiceAmount{0.0f}; // 0..1
-    std::atomic<bool> mOutputMuted{true};      // muted until the service says the route is safe
+    std::shared_ptr<MonitorRoute> mRoute = std::make_shared<MonitorRoute>();
+    std::atomic<int32_t> mApprovedDevice{0};
+    std::atomic<float> mPlaybackLevel{0.0f};
 
     // Live audio level for transcription gating/visuals
     std::atomic<float> mTranscriptionLevel{0.0f};

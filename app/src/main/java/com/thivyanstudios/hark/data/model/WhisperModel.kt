@@ -6,6 +6,7 @@ data class WhisperModel(
     val description: String,
     val url: String,
     val sizeBytes: Long,
+    val sha256: String,
     val isAsset: Boolean = false
 ) {
     val fileName: String get() = if (isAsset) id else "$id.bin"

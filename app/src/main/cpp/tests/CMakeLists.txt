@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.22.1)
+cmake_minimum_required(VERSION 4.1.2)
 
 # Standalone build of the offline DSP harness. NOT part of the app build (the app's
 # CMakeLists.txt does not include this directory). See README.md for how to run it.

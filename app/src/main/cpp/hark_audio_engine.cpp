@@ -62,6 +62,8 @@ bool HarkAudioEngine::start(int32_t sampleRate, int32_t framesPerBurst) {
     // Whisper.cpp expects 16 kHz; 10 s capacity.
     mTranscriptionFifo = std::make_unique<oboe::FifoBuffer>(sizeof(float), 160000);
 
+    // Each stream pair owns its callbacks, even if the platform delivers a late disconnect.
+    mRoute = std::make_shared<MonitorRoute>();
     mDuplex = std::make_unique<HarkDuplex>(this);
 
     // ---- FULL-DUPLEX: open OUTPUT first; its callback is the FullDuplexStream ----
@@ -77,8 +79,9 @@ bool HarkAudioEngine::start(int32_t sampleRate, int32_t framesPerBurst) {
             // the quiet call EARPIECE or a telephony path. (No usage => some OEMs pick earpiece.)
             ->setUsage(oboe::Usage::Media)
             ->setContentType(oboe::ContentType::Movie)
+            ->setRoutingCallback(mRoute)
             ->setDataCallback(mDuplex.get())
-            ->setErrorCallback(this);
+            ->setErrorCallback(mRoute);
 
     if (mUseSessionEffects.load(std::memory_order_acquire)) {
         outBuilder.setSessionId(oboe::SessionId::Allocate);
@@ -92,9 +95,16 @@ bool HarkAudioEngine::start(int32_t sampleRate, int32_t framesPerBurst) {
     oboe::Result result = outBuilder.openStream(mOutStream);
     if (result != oboe::Result::OK) {
         __android_log_print(ANDROID_LOG_ERROR, TAG, "Error opening output stream: %s", oboe::convertToText(result));
+        closeStreams();
         return false;
     }
 
+    // AAudio reports the opened device. An OpenSL ES builder can echo the requested ID.
+    if (mOutStream->usesAAudio()) {
+        const auto devices = mOutStream->getDeviceIds();
+        int32_t initial = -1;
+        mRoute->device.compare_exchange_strong(initial, devices.size() == 1 ? devices.front() : 0);
+    }
     int32_t actualRate = mOutStream->getSampleRate();
     int32_t outBurst = mOutStream->getFramesPerBurst();
     mSampleRate = actualRate;
@@ -154,7 +164,7 @@ bool HarkAudioEngine::start(int32_t sampleRate, int32_t framesPerBurst) {
                 // the silent/flat-waveform bug. VoiceRecognition captures ambient with minimal
                 // processing and is widely supported.
                 ->setInputPreset(inPreset)
-                ->setErrorCallback(this);
+                ->setErrorCallback(mRoute);
         if (at.setCapacity) inBuilder.setBufferCapacityInFrames(inCapacity);
         if (at.pinDevice) inBuilder.setDeviceId(inDev);
 
@@ -232,9 +242,12 @@ void HarkAudioEngine::logStreamStats() {
 
 void HarkAudioEngine::closeStreams() {
     logStreamStats();
-    if (mDuplex) mDuplex->stop();
+    if (mDuplex && mInStream && mOutStream) mDuplex->stop();
     if (mOutStream) { mOutStream->stop(); mOutStream->close(); mOutStream.reset(); }
     if (mInStream) { mInStream->stop(); mInStream->close(); mInStream.reset(); }
+    mRoute->device.store(-1);
+    mApprovedDevice.store(0);
+    mPlaybackLevel.store(0);
     mDuplex.reset();   // releases its shared_ptr copies of the streams
     mEnhancer.shutdown();
     mInputRec.stop();
@@ -296,9 +309,6 @@ void HarkAudioEngine::setProximityFocus(float focus) {
     if (focus > 1.0f) focus = 1.0f;
     mProximityFocus.store(focus, std::memory_order_release);
 }
-void HarkAudioEngine::setOutputMuted(bool muted) {
-    mOutputMuted.store(muted, std::memory_order_release);
-}
 void HarkAudioEngine::setOwnVoiceReduction(float amount) {
     if (amount < 0.0f) amount = 0.0f;
     if (amount > 1.0f) amount = 1.0f;
@@ -312,11 +322,16 @@ int32_t HarkAudioEngine::getOutputSessionId() const {
 }
 bool HarkAudioEngine::startRecording(const char *micPath, const char *outPath, int32_t rate) {
     (void) rate; // the WAV header must carry the rate the engine really runs at
+    std::lock_guard<std::mutex> lock(mStreamLock);
+    if (!mOutStream) return false;
     bool a = mInputRec.start(micPath, static_cast<uint32_t>(mSampleRate));
+    if (!a) return false;
     bool b = mOutputRec.start(outPath, static_cast<uint32_t>(mSampleRate));
-    return a && b;
+    if (!b) mInputRec.stop();
+    return b;
 }
 void HarkAudioEngine::stopRecording() {
+    std::lock_guard<std::mutex> lock(mStreamLock);
     mInputRec.stop();
     mOutputRec.stop();
 }
@@ -392,6 +407,7 @@ oboe::DataCallbackResult HarkAudioEngine::processDuplex(
     // FullDuplexStream already silenced `output`. n = frames we can actually process.
     int n = std::min(std::min(numInputFrames, numOutputFrames), kMaxFrames);
     if (n <= 0 || input == nullptr) {
+        mPlaybackLevel.store(0);
         return oboe::DataCallbackResult::Continue;
     }
 
@@ -400,6 +416,7 @@ oboe::DataCallbackResult HarkAudioEngine::processDuplex(
     mInputRec.push(input, n);   // record raw mic (no-op unless recording)
 
     if (mIsTranscriptModeEnabled.load(std::memory_order_acquire)) {
+        mPlaybackLevel.store(0);
         return oboe::DataCallbackResult::Continue; // monitor stays silent in transcript mode
     }
 
@@ -431,13 +448,16 @@ oboe::DataCallbackResult HarkAudioEngine::processDuplex(
         mChain.process(mDryBuf, mWetBuf, n, params, mOutL, mOutR);
     }
 
-    // Muted: the processed signal is still recorded and metered, but nothing is played.
-    const bool muted = mOutputMuted.load(std::memory_order_acquire);
+    // A muted stream may still record the processed signal. The playback meter stays at zero.
+    const int32_t route = routedOutput();
+    const bool muted = route <= 0 || route != mApprovedDevice.load();
+    float peak = 0.0f;
     for (int i = 0; i < n; ++i) {
         float l = mOutL[i];
         float r = mOutR[i];
         mMonoOut[i] = 0.5f * (l + r); // mono copy for the output recorder
         if (muted) continue;          // output buffer was already zeroed by FullDuplexStream
+        peak = std::max(peak, std::max(std::abs(l), std::abs(r)));
         if (channels >= 2) {
             output[i * channels] = l;
             output[i * channels + 1] = r;
@@ -446,6 +466,7 @@ oboe::DataCallbackResult HarkAudioEngine::processDuplex(
             output[i] = 0.5f * (l + r);
         }
     }
+    mPlaybackLevel.store(peak);
     mOutputRec.push(mMonoOut, n);  // record processed output (no-op unless recording)
     // Frames beyond n are already silent (FullDuplexStream memset the output buffer).
 
@@ -478,14 +499,12 @@ void HarkAudioEngine::pushToTranscriptionFifo(const float* data, int32_t numFram
     mResampleAccumulator -= (double)numFrames;
 
     if (resampledCount > 0) {
-        int32_t written = mTranscriptionFifo->write(mResampleBuffer, resampledCount);
-        if (written < resampledCount) {
-            float dump[256];
-            while (mTranscriptionFifo->read(dump, 256) > 0);
-        }
+        // Only the inference worker drains this single-reader FIFO.
+        mTranscriptionFifo->write(mResampleBuffer, resampledCount);
     }
 }
 
-void HarkAudioEngine::onErrorAfterClose(oboe::AudioStream *audioStream, oboe::Result error) {
+void MonitorRoute::onErrorAfterClose(oboe::AudioStream*, oboe::Result error) {
+    disconnected.store(true);
     __android_log_print(ANDROID_LOG_ERROR, TAG, "Stream error: %s", oboe::convertToText(error));
 }

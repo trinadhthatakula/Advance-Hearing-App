@@ -5,12 +5,9 @@ import androidx.annotation.RequiresPermission
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.thivyanstudios.hark.audio.AudioEngine
-import com.thivyanstudios.hark.audio.model.OutputRoute
 import com.thivyanstudios.hark.data.UserPreferencesRepository
 import com.thivyanstudios.hark.service.AudioServiceManager
 import com.thivyanstudios.hark.ui.MainUiState
-import com.thivyanstudios.hark.ui.SoundEvent
-import com.thivyanstudios.hark.data.model.UserPreferences
 import com.thivyanstudios.hark.util.Constants
 import com.thivyanstudios.hark.util.HarkLog
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -20,7 +17,9 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.launchIn
+import com.thivyanstudios.hark.ui.AudioMeters
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
@@ -33,7 +32,6 @@ class MainViewModel @Inject constructor(
     private val audioServiceManager: AudioServiceManager,
     private val userPreferencesRepository: UserPreferencesRepository,
     private val transcriptionRepository: com.thivyanstudios.hark.data.TranscriptionRepository,
-    private val whisperModelManager: com.thivyanstudios.hark.data.WhisperModelManager,
     private val audioEngine: AudioEngine
 ) : ViewModel() {
 
@@ -50,113 +48,51 @@ class MainViewModel @Inject constructor(
             .launchIn(viewModelScope)
     }
 
-    val uiState: StateFlow<MainUiState> = audioServiceManager.service
-        .flatMapLatest { service ->
-            val baseFlows = if (service != null) {
-                combine(
-                    service.isStreaming,
-                    service.hearingAidConnected,
-                    service.transcription,
-                    service.activeSoundEvents,
-                    service.audioLevel,
-                    userPreferencesRepository.userPreferencesFlow,
-                    transcriptionRepository.allTranscriptions,
-                    whisperModelManager.modelStoreUpdateTrigger,
-                    service.currentOutput,
-                    service.soundHue
-                ) { args ->
-                    val isStreaming = args[0] as Boolean
-                    val hearingAidConnected = args[1] as Boolean
-                    val transcription = args[2] as String
-                    @Suppress("UNCHECKED_CAST")
-                    val activeSoundEvents = args[3] as List<SoundEvent>
-                    val audioLevel = args[4] as Float
-                    val prefs = args[5] as UserPreferences
-                    @Suppress("UNCHECKED_CAST")
-                    val history = args[6] as List<com.thivyanstudios.hark.data.local.TranscriptionEntity>
-                    // args[7] is modelStoreUpdateTrigger
-                    val currentOutput = args[8] as OutputRoute
-                    val soundHue = args[9] as Float
-
-                    val isModelAvailable = whisperModelManager.availableModels.any {
-                        whisperModelManager.isModelDownloaded(it)
-                    }
-
-                    MainUiState(
-                        isStreaming = isStreaming,
-                        hearingAidConnected = hearingAidConnected,
-                        currentOutput = currentOutput,
-                        boostGainDb = prefs.microphoneGain,
-                        micInputGain = prefs.micInputGain,
-                        earBalance = prefs.earBalance,
-                        noiseSuppressionLevel = prefs.noiseSuppressionLevel,
-                        dynamicsLevel = prefs.dynamicsLevel,
-                        ownVoiceLevel = prefs.ownVoiceLevel,
-                        extraLoudness = prefs.extraLoudness,
-                        deviceVolume = audioEngine.getDeviceVolume(),
-                        proximityFocus = prefs.proximityFocus,
-                        inputDeviceOptions = audioEngine.connectedInputDeviceOptions(),
-                        outputDeviceOptions = audioEngine.connectedOutputDeviceOptions(),
-                        selectedInputDeviceId = prefs.inputDeviceId,
-                        selectedOutputDeviceId = prefs.outputDeviceId,
-                        showTranscription = prefs.showTranscription,
-                        hapticFeedbackEnabled = prefs.hapticFeedbackEnabled,
-                        keepScreenOn = prefs.keepScreenOn,
-                        bypassBluetoothChecks = prefs.bypassBluetoothChecks,
-                        transcriptModeEnabled = prefs.transcriptModeEnabled,
-                        transcription = transcription,
-                        activeSoundEvents = activeSoundEvents,
-                        audioLevel = audioLevel,
-                        soundHue = soundHue,
-                        isLoading = false,
-                        isModelAvailable = isModelAvailable,
-                        history = history
-                    )
-                }
-            } else {
-                combine(
-                    userPreferencesRepository.userPreferencesFlow,
-                    transcriptionRepository.allTranscriptions,
-                    whisperModelManager.modelStoreUpdateTrigger
-                ) { prefs, history, _ ->
-                    val isModelAvailable = whisperModelManager.availableModels.any { 
-                        whisperModelManager.isModelDownloaded(it) 
-                    }
-                    
-                    MainUiState(
-                        boostGainDb = prefs.microphoneGain,
-                        micInputGain = prefs.micInputGain,
-                        earBalance = prefs.earBalance,
-                        noiseSuppressionLevel = prefs.noiseSuppressionLevel,
-                        dynamicsLevel = prefs.dynamicsLevel,
-                        ownVoiceLevel = prefs.ownVoiceLevel,
-                        extraLoudness = prefs.extraLoudness,
-                        deviceVolume = audioEngine.getDeviceVolume(),
-                        proximityFocus = prefs.proximityFocus,
-                        inputDeviceOptions = audioEngine.connectedInputDeviceOptions(),
-                        outputDeviceOptions = audioEngine.connectedOutputDeviceOptions(),
-                        selectedInputDeviceId = prefs.inputDeviceId,
-                        selectedOutputDeviceId = prefs.outputDeviceId,
-                        showTranscription = prefs.showTranscription,
-                        hapticFeedbackEnabled = prefs.hapticFeedbackEnabled,
-                        keepScreenOn = prefs.keepScreenOn,
-                        bypassBluetoothChecks = prefs.bypassBluetoothChecks,
-                        transcriptModeEnabled = prefs.transcriptModeEnabled,
-                        isLoading = false,
-                        isModelAvailable = isModelAvailable,
-                        history = history
-                    )
-                }
-            }
-            baseFlows
-        }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(Constants.Preferences.TIMEOUT_MILLIS),
-            initialValue = MainUiState(isLoading = true)
+    private val listening = SharingStarted.WhileSubscribed(Constants.Preferences.TIMEOUT_MILLIS)
+    private val preferences = combine(userPreferencesRepository.userPreferencesFlow, audioEngine.mediaVolume) { prefs, volume ->
+        MainUiState(
+            boostGainDb = prefs.microphoneGain,
+            micInputGain = prefs.micInputGain,
+            earBalance = prefs.earBalance,
+            noiseSuppressionLevel = prefs.noiseSuppressionLevel,
+            dynamicsLevel = prefs.dynamicsLevel,
+            ownVoiceLevel = prefs.ownVoiceLevel,
+            extraLoudness = prefs.extraLoudness,
+            deviceVolume = volume,
+            proximityFocus = prefs.proximityFocus,
+            showTranscription = prefs.showTranscription,
+            hapticFeedbackEnabled = prefs.hapticFeedbackEnabled,
+            keepScreenOn = prefs.keepScreenOn,
+            bypassBluetoothChecks = prefs.bypassBluetoothChecks,
+            transcriptModeEnabled = prefs.transcriptModeEnabled,
+            isLoading = false
         )
+    }
 
-    @RequiresPermission(allOf = [Manifest.permission.RECORD_AUDIO, Manifest.permission.BLUETOOTH_CONNECT])
+    private val savedState = combine(preferences, transcriptionRepository.allTranscriptions) { state, history ->
+        state.copy(history = history)
+    }
+
+    val uiState = audioServiceManager.service.flatMapLatest { service ->
+        if (service == null) return@flatMapLatest savedState
+        val live = combine(service.isStreaming, service.currentOutput, service.transcription, service.activeSoundEvents, service.captionStatus) {
+            streaming, route, text, events, captions ->
+            MainUiState(isStreaming = streaming, currentOutput = route, transcription = text,
+                activeSoundEvents = events, captionStatus = captions)
+        }
+        combine(savedState, live) { state, session ->
+            state.copy(isStreaming = session.isStreaming, currentOutput = session.currentOutput,
+                hearingAidConnected = session.currentOutput.isConnected, transcription = session.transcription,
+                activeSoundEvents = session.activeSoundEvents, captionStatus = session.captionStatus)
+        }
+    }.stateIn(viewModelScope, listening, MainUiState())
+
+    val meters = audioServiceManager.service.flatMapLatest { service ->
+        if (service == null) flowOf(AudioMeters())
+        else combine(service.audioLevel, service.playbackLevel, service.soundHue, ::AudioMeters)
+    }.stateIn(viewModelScope, listening, AudioMeters())
+
+    @RequiresPermission(Manifest.permission.RECORD_AUDIO)
     fun toggleStreaming(noOutputMessage: String) {
         val service = audioServiceManager.service.value
         if (service != null) {
@@ -231,16 +167,6 @@ class MainViewModel @Inject constructor(
         viewModelScope.launch { userPreferencesRepository.setMicInputGain(db) }
     }
 
-    /** Pick the mic input device (-1 = automatic). Persisted; the service re-routes on change. */
-    fun setInputDevice(id: Int) {
-        viewModelScope.launch { userPreferencesRepository.setInputDeviceId(id) }
-    }
-
-    /** Pick the sound output device (-1 = automatic). Persisted; the service re-routes on change. */
-    fun setOutputDevice(id: Int) {
-        viewModelScope.launch { userPreferencesRepository.setOutputDeviceId(id) }
-    }
-
     /** Reset all Home audio sliders to their defaults. */
     fun resetAudioControls() {
         viewModelScope.launch { userPreferencesRepository.resetAudioControls() }
@@ -253,24 +179,18 @@ class MainViewModel @Inject constructor(
         if (audioEngine.isRecording.value) audioEngine.stopRecording() else audioEngine.startRecording()
     }
 
-    fun exportRecordings() = audioEngine.exportRecordings()
+    fun recordedTakes() = audioEngine.recordedTakes()
+    fun exportRecording(dir: java.io.File) = audioEngine.exportRecordings(dir)
 
-    fun showPermissionsRequiredMessage(message: String) {
-        HarkLog.w("MainViewModel", "Showing permissions required message")
+    fun showMessage(message: String) {
+        HarkLog.i("MainViewModel", "Showing status message")
         viewModelScope.launch {
             _snackbarChannel.send(message)
         }
     }
 
-    fun clearTranscription() {
-        val currentText = uiState.value.transcription
-        if (currentText.isNotBlank()) {
-            viewModelScope.launch {
-                transcriptionRepository.insert(currentText)
-            }
-        }
-        audioServiceManager.service.value?.clearTranscription()
-    }
+    fun clearTranscription() = audioServiceManager.service.value?.clearTranscription()
+    fun saveTranscription() = audioServiceManager.service.value?.saveTranscription()
 
     fun deleteHistoryItem(id: Long) {
         viewModelScope.launch {
@@ -284,9 +204,4 @@ class MainViewModel @Inject constructor(
         }
     }
 
-    private fun <T> kotlinx.coroutines.flow.Flow<T>.launchIn(scope: kotlinx.coroutines.CoroutineScope) {
-        scope.launch {
-            this@launchIn.collect {}
-        }
-    }
 }

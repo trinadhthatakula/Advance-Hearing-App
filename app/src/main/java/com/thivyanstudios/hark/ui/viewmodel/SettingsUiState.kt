@@ -15,7 +15,6 @@ data class SettingsUiState(
     val showTranscription: Boolean = true,
     val allowBackground: Boolean = true,
     val useBuiltInMicOnly: Boolean = true,
-    val inputDevices: List<String> = emptyList(),
     val inputDeviceOptions: List<com.thivyanstudios.hark.audio.AudioDeviceOption> = emptyList(),
     val outputDeviceOptions: List<com.thivyanstudios.hark.audio.AudioDeviceOption> = emptyList(),
     val selectedInputDeviceId: Int = -1,
@@ -30,6 +29,7 @@ data class SettingsUiState(
     val selectedModelId: String = "ggml-base-q8_0",
     val availableModels: List<com.thivyanstudios.hark.data.model.WhisperModel> = emptyList(),
     val downloadedModelIds: Set<String> = emptySet(),
+    val downloadErrors: Set<String> = emptySet(),
     val downloadProgress: Map<String, Float> = emptyMap(),
     
     // Feature support flags

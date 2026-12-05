@@ -2,22 +2,16 @@
     <string name="app_name">Advance Hearing</string>
     <string name="version_text">Advance Hearing • %1$s v%2$s</string>
     <string name="connect_hearing_system_first">No audio output detected — connect a speaker or headset.</string>
-    <string name="permissions_required">Permissions are required to stream audio.</string>
+
 
     <!-- Settings Screen -->
     <string name="settings_haptic_feedback">Haptic feedback</string>
-    <string name="settings_dark_mode">Use dark mode</string>
     <string name="settings_keep_screen_on">Keep screen on when in foreground</string>
     <string name="settings_disable_hearing_aid_priority">Disable Hearing Aid priority</string>
-    <string name="settings_microphone_gain">Microphone gain</string>
-    <string name="settings_support_kofi">Support me on Ko-fi</string>
-    <string name="gain_db_format">%1$s dB</string>
-    <string name="settings_noise_suppression">Noise Suppression</string>
-    <string name="settings_dynamics_processing">Dynamics Processing (Compressor)</string>
     <string name="settings_generate_log">Generate log</string>
     <string name="settings_bypass_bluetooth_checks">Bypass Bluetooth Checks</string>
     <string name="settings_transcript_mode">Transcript Mode (No Audio Output)</string>
-    <string name="settings_show_transcription">Show transcription tabs</string>
+    <string name="settings_show_transcription">Enable live captions</string>
     <string name="settings_allow_background">Keep running in background</string>
     <string name="privacy_policy_title">Privacy &amp; Logs</string>
     <string name="privacy_policy_content">Advance Hearing logs technical diagnostics locally to optimize performance. These logs stay on your device, contain no audio or personal data, and are cleared when the app restarts. They are only shared if you manually choose to send them for support.</string>
@@ -31,11 +25,10 @@
     <string name="nav_settings">Settings</string>
 
     <!-- Transcribe Screen -->
-    <string name="transcribe_empty_text">Waiting for speech...</string>
+    <string name="transcribe_empty_text">Waiting for speech…</string>
     <string name="transcribe_mic_off">Turn on microphone to transcribe</string>
 
     <!-- Home Screen -->
-    <string name="cd_stream_button">Button to stream</string>
 
     <!-- Service Notification -->
     <string name="notification_channel_name">Advance Hearing Audio Streaming</string>
@@ -47,17 +40,11 @@
     <string name="version_not_found">Advance Hearing • version unavailable</string>
     <string name="noise_suppression_not_available">Noise suppression is not available on this device.</string>
     <string name="dynamics_processing_not_available">Dynamics Processing is not available on this device.</string>
-    <string name="error_model_file_corrupt">Whisper model file is missing or corrupt.</string>
-    <string name="error_whisper_init_failed">Failed to initialize Whisper engine.</string>
     <string name="share_transcription_title">Share Transcription</string>
     <string name="settings_font_size">Transcription font size</string>
     <string name="settings_silence_threshold">Silence sensitivity threshold</string>
     <string name="sensitivity_format">%1$d%%</string>
-    <string name="settings_restart_required">Model change will take effect after restart.</string>
-    <string name="model_restart_title">Restart Required</string>
-    <string name="model_restart_message">The app needs to restart to load the new transcription model. Restart now?</string>
     <string name="model_delete_title">Delete Model</string>
     <string name="model_delete_message">Are you sure you want to delete the %1$s model? You will need to download it again to use it.</string>
-    <string name="restart">Restart</string>
     <string name="delete">Delete</string>
 </resources>

@@ -4,7 +4,6 @@ import android.annotation.SuppressLint
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
-import android.view.MotionEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -24,7 +23,12 @@ import com.thivyanstudios.hark.ui.theme.HarkTheme
 import com.thivyanstudios.hark.ui.viewmodel.MainViewModel
 import com.thivyanstudios.hark.ui.viewmodel.SettingsViewModel
 import com.thivyanstudios.hark.util.HarkLog
-import com.thivyanstudios.hark.util.PermissionManager
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.core.net.toUri
+import androidx.core.content.edit
+import android.provider.Settings
+import android.app.AlertDialog
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 
@@ -36,7 +40,18 @@ class MainActivity : ComponentActivity() {
     private val mainViewModel: MainViewModel by viewModels()
     private val settingsViewModel: SettingsViewModel by viewModels()
 
-    private lateinit var permissionManager: PermissionManager
+    private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    private val microphonePermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) startListening() else {
+            AlertDialog.Builder(this)
+                .setMessage("Allow microphone access to start listening.")
+                .setPositiveButton("App settings") { _, _ ->
+                    startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:$packageName".toUri()))
+                }
+                .setNegativeButton(android.R.string.cancel, null)
+                .show()
+        }
+    }
 
     override fun onStart() {
         super.onStart()
@@ -66,16 +81,6 @@ class MainActivity : ComponentActivity() {
         }
         
         enableEdgeToEdge()
-
-        permissionManager = PermissionManager(
-            this,
-            registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { permissions ->
-                HarkLog.i("MainActivity", "Permission result: $permissions")
-                permissionManager.handlePermissionsResult(permissions)
-            }
-        ) { mainViewModel.showPermissionsRequiredMessage(getString(R.string.permissions_required)) }
-
-        permissionManager.requestPermissions()
 
         setContent {
             val uiState by mainViewModel.uiState.collectAsStateWithLifecycle()
@@ -127,11 +132,22 @@ class MainActivity : ComponentActivity() {
 
     private fun toggleStreaming() {
         HarkLog.i("MainActivity", "Toggle streaming button clicked")
-        if (permissionManager.hasPermissions()) {
-            @SuppressLint("MissingPermission")
-            mainViewModel.toggleStreaming(getString(R.string.connect_hearing_system_first))
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            startListening()
         } else {
-            permissionManager.requestPermissions()
+            microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun startListening() {
+        mainViewModel.toggleStreaming(getString(R.string.connect_hearing_system_first))
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            val prefs = getPreferences(MODE_PRIVATE)
+            if (!prefs.getBoolean("asked_notification", false)) {
+                prefs.edit { putBoolean("asked_notification", true) }
+                notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
         }
     }
 }
