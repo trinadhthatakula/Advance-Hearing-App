@@ -384,6 +384,10 @@ the first build compiles the 724,231-line RNNoise weight table and takes several
 The app is Kotlin with Jetpack Compose, Hilt for dependency injection, Room for caption history and DataStore for
 settings.
 
+## Contributing and security
+
+For development setup and pull requests, see the [contribution guide](CONTRIBUTING.md). To report a vulnerability privately, see the [security policy](SECURITY.md).
+
 ## Credits and licence
 
 Based on [HARK](https://github.com/thivyan-studios/hark-app) by Thivyan Pillay (Thivyan Studios). BSD 3-Clause — see [LICENSE](LICENSE). Bundled: [RNNoise](https://github.com/xiph/rnnoise) — its licence is in
