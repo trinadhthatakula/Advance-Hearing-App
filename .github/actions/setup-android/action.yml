@@ -1,0 +1,35 @@
+name: Set up the Android build
+description: Install Java and the Android SDK packages used by this checkout.
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      with:
+        distribution: temurin
+        java-version: '21'
+
+    - name: Install Android SDK packages
+      shell: python
+      run: |
+        import os
+        import subprocess
+        import tomllib
+        from pathlib import Path
+
+        with open("gradle/libs.versions.toml", "rb") as catalog:
+            versions = tomllib.load(catalog)["versions"]
+        sdk = Path(os.environ["ANDROID_HOME"])
+        packages = [
+            f"platforms;android-{versions['androidApi']}.{versions['androidApiMinor']}",
+            f"build-tools;{versions['androidBuildTools']}",
+            f"ndk;{versions['ndk']}",
+            f"cmake;{versions['cmake']}",
+        ]
+        # sdkmanager can skip a preview package and still exit successfully.
+        subprocess.run(
+            [sdk / "cmdline-tools/latest/bin/sdkmanager", "--channel=1", *packages],
+            input="y\n" * len(packages), text=True, check=True,
+        )
+        for package in packages:
+            if not sdk.joinpath(*package.split(";"), "source.properties").is_file():
+                raise SystemExit(f"SDK package was not installed: {package}")

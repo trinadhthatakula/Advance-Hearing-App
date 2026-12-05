@@ -26,31 +26,9 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up Java 21
+      - name: Set up Android
         if: matrix.language == 'java-kotlin'
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: '21'
-
-      - name: Install the project's Android SDK packages
-        if: matrix.language == 'java-kotlin'
-        shell: python
-        run: |
-          import os
-          import subprocess
-          import tomllib
-          from pathlib import Path
-
-          with open("gradle/libs.versions.toml", "rb") as catalog:
-              versions = tomllib.load(catalog)["versions"]
-          sdkmanager = Path(os.environ["ANDROID_HOME"]) / "cmdline-tools/latest/bin/sdkmanager"
-          subprocess.run([
-              sdkmanager, "--channel=1",
-              f"platforms;android-{versions['androidApi']}.{versions['androidApiMinor']}",
-              f"build-tools;{versions['androidBuildTools']}",
-              f"ndk;{versions['ndk']}", f"cmake;{versions['cmake']}",
-          ], check=True)
+        uses: ./.github/actions/setup-android
 
       - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
