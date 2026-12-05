@@ -1,4 +1,5 @@
 #include "parakeet.h"
+#include "mel-buffer.h"
 #include "parakeet-arch.h"
 
 #include "ggml.h"
@@ -1102,7 +1103,10 @@ static bool parakeet_model_load(struct parakeet_model_loader * loader, parakeet_
         read_safe(loader, filters.n_mel);
         read_safe(loader, filters.n_fb);
 
-        filters.data.resize(filters.n_mel * filters.n_fb);
+        if (filters.n_mel != model.hparams.n_mels || filters.n_fb != 1 + (model.hparams.n_fft / 2) ||
+                !resize_mel_buffer(filters.data, filters.n_mel, filters.n_fb)) {
+            return false;
+        }
         loader->read(loader->context, filters.data.data(), filters.data.size() * sizeof(float));
         BYTESWAP_FILTERS(filters);
     }
@@ -1592,9 +1596,9 @@ static struct ggml_cgraph * parakeet_build_graph_encode(parakeet_context & pctx,
     // [freq, chan, time]
     cur = ggml_cont(ctx0, cur);
 
-    const int n_freq   = cur->ne[0]; // 16
-    const int n_chan   = cur->ne[1]; // 256
-    const int n_frames = cur->ne[2]; // time
+    const int64_t n_freq   = cur->ne[0]; // 16
+    const int64_t n_chan   = cur->ne[1]; // 256
+    const int64_t n_frames = cur->ne[2]; // time
 
     // [freq, time, chan, batch] -> [(freq * chan), time]
     cur = ggml_reshape_2d(ctx0, cur, n_freq * n_chan, n_frames);
@@ -2009,10 +2013,19 @@ static bool parakeet_encode_internal(
         float * dst = pstate.inp_mel.data();
         memset(dst, 0, ggml_nbytes(mel));
 
-        const int i0 = std::min(mel_offset,         mel_inp.n_len);
-        const int i1 = std::min(mel_offset + n_ctx, mel_inp.n_len);
-
-        memcpy(dst, mel_inp.data.data() + i0 * mel_inp.n_mel, (i1 - i0) * mel_inp.n_mel * sizeof(float));
+        if (mel_offset < 0 || n_ctx < 0 || mel_inp.n_len < 0 || mel_inp.n_mel <= 0) {
+            return false;
+        }
+        const int first = std::min(mel_offset, mel_inp.n_len);
+        const int frames = std::min(n_ctx, mel_inp.n_len - first);
+        if (frames > 0) {
+            const size_t bands = mel_inp.n_mel;
+            if (static_cast<size_t>(first + frames) > mel_inp.data.size() / bands ||
+                    static_cast<size_t>(frames) > pstate.inp_mel.size() / bands) {
+                return false;
+            }
+            std::copy_n(mel_inp.data.data() + first * bands, frames * bands, dst);
+        }
 
         ggml_backend_tensor_set(mel, pstate.inp_mel.data(), 0, ggml_nelements(mel)*sizeof(float));
     }
@@ -2492,8 +2505,9 @@ static parakeet_token_data create_token_data(
     token_data.frame_index = frame_index;
     token_data.p = expf(token_logit - log_z);
     token_data.plog = token_logit - log_z;
-    token_data.t0 = frame_index * pctx.model.hparams.subsampling_factor;
-    token_data.t1 = (frame_index + duration_value) * pctx.model.hparams.subsampling_factor;
+    const int64_t first_frame = frame_index;
+    token_data.t0 = first_frame * pctx.model.hparams.subsampling_factor;
+    token_data.t1 = (first_frame + duration_value) * pctx.model.hparams.subsampling_factor;
     token_data.is_word_start = is_word_start_token(pctx.vocab, token_id);
 
     return token_data;
@@ -2767,22 +2781,23 @@ static void log_mel_spectrogram_worker_thread(
 
         // mel spectrogram
         for (int j = 0; j < mel.n_mel; j++) {
+            const float * filter = filters.data.data() + static_cast<size_t>(j) * n_fb;
             double sum = 0.0;
             // unroll loop (suggested by GH user @lunixbochs)
             int k = 0;
             for (k = 0; k < n_fb - 3; k += 4) {
                 sum +=
-                        fft_out[k + 0] * filters.data[j * n_fb + k + 0] +
-                        fft_out[k + 1] * filters.data[j * n_fb + k + 1] +
-                        fft_out[k + 2] * filters.data[j * n_fb + k + 2] +
-                        fft_out[k + 3] * filters.data[j * n_fb + k + 3];
+                        fft_out[k + 0] * filter[k + 0] +
+                        fft_out[k + 1] * filter[k + 1] +
+                        fft_out[k + 2] * filter[k + 2] +
+                        fft_out[k + 3] * filter[k + 3];
             }
             // handle n_fb remainder
             for (; k < n_fb; k++) {
-                sum += fft_out[k] * filters.data[j * n_fb + k];
+                sum += static_cast<double>(fft_out[k]) * filter[k];
             }
 
-            mel.data[i * mel.n_mel + j] = std::log(sum + eps);
+            mel.data[static_cast<size_t>(i) * mel.n_mel + j] = std::log(sum + eps);
         }
     }
 
@@ -2790,7 +2805,7 @@ static void log_mel_spectrogram_worker_thread(
     const double empty_sum = std::log(eps);
     for (; i < mel.n_len; i += params.n_threads) {
         for (int j = 0; j < mel.n_mel; j++) {
-            mel.data[i * mel.n_mel + j] = empty_sum;
+            mel.data[static_cast<size_t>(i) * mel.n_mel + j] = empty_sum;
         }
     }
 }
@@ -2831,7 +2846,9 @@ static bool log_mel_spectrogram(
     mel.n_mel = n_mel;
     mel.n_len = (samples_padded.size() - frame_size) / frame_step + 1;
     mel.n_len_org = mel.n_len;
-    mel.data.resize(mel.n_mel * mel.n_len);
+    if (!resize_mel_buffer(mel.data, mel.n_len, mel.n_mel)) {
+        return false;
+    }
 
     // Worker Threads (STFT + Mel + Natural Log)
     {
@@ -2873,13 +2890,13 @@ static bool log_mel_spectrogram(
 
             // Calculate Mean ONLY on valid audio frames
             for (int i = 0; i < valid_frames; i++) {
-                sum += (double)mel.data[i * mel.n_mel + j];
+                sum += (double)mel.data[static_cast<size_t>(i) * mel.n_mel + j];
             }
             double mean = sum / valid_frames;
 
             // Calculate Variance ONLY on valid audio frames
             for (int i = 0; i < valid_frames; i++) {
-                double diff = (double)mel.data[i * mel.n_mel + j] - mean;
+                double diff = (double)mel.data[static_cast<size_t>(i) * mel.n_mel + j] - mean;
                 sq_diff_sum += diff * diff;
             }
 
@@ -2888,7 +2905,7 @@ static bool log_mel_spectrogram(
 
             // Apply to ALL frames (including the padded ones)
             for (int i = 0; i < mel.n_len; i++) {
-                mel.data[i * mel.n_mel + j] = (float)((mel.data[i * mel.n_mel + j] - mean) / denominator);
+                mel.data[static_cast<size_t>(i) * mel.n_mel + j] = (float)((mel.data[static_cast<size_t>(i) * mel.n_mel + j] - mean) / denominator);
             }
         }
     }
@@ -3297,12 +3314,15 @@ int parakeet_set_mel_with_state(
         return -1;
     }
 
+    if ((n_len > 0 && data == nullptr) || !resize_mel_buffer(state->mel.data, n_len, n_mel)) {
+        return -1;
+    }
+    if (!state->mel.data.empty()) {
+        memcpy(state->mel.data.data(), data, state->mel.data.size() * sizeof(float));
+    }
     state->mel.n_len     = n_len;
     state->mel.n_len_org = n_len;
     state->mel.n_mel     = n_mel;
-
-    state->mel.data.resize(n_len*n_mel);
-    memcpy(state->mel.data.data(), data, n_len*n_mel*sizeof(float));
 
     return 0;
 }
