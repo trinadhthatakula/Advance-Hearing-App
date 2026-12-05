@@ -7,9 +7,8 @@
 #include <mutex>
 #include <cmath>
 #include <algorithm>
-#include "whisper/whisper.h"
-#include "whisper/ggml.h"
-#include "whisper/ggml-cpu.h"
+#include "whisper.h"
+#include "ggml.h"
 
 #define LOG_TAG "WhisperBridge"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)

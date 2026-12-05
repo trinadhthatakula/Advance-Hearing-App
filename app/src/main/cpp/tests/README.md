@@ -10,12 +10,12 @@ on a phone over adb.
 ## Build (PowerShell or Git Bash; adjust the SDK path)
 ```
 SDK=C:/Users/<you>/AppData/Local/Android/Sdk
-$SDK/cmake/3.22.1/bin/cmake.exe -S app/src/main/cpp/tests -B <buildDir> -G Ninja \
-  -DCMAKE_MAKE_PROGRAM=$SDK/cmake/3.22.1/bin/ninja.exe \
-  -DCMAKE_TOOLCHAIN_FILE=$SDK/ndk/29.0.14206865/build/cmake/android.toolchain.cmake \
+$SDK/cmake/4.1.2/bin/cmake.exe -S app/src/main/cpp/tests -B <buildDir> -G Ninja \
+  -DCMAKE_MAKE_PROGRAM=$SDK/cmake/4.1.2/bin/ninja.exe \
+  -DCMAKE_TOOLCHAIN_FILE=$SDK/ndk/31.0.16996043/build/cmake/android.toolchain.cmake \
   -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-28 -DANDROID_STL=c++_static \
   -DCMAKE_BUILD_TYPE=Release
-$SDK/cmake/3.22.1/bin/cmake.exe --build <buildDir>
+$SDK/cmake/4.1.2/bin/cmake.exe --build <buildDir>
 ```
 The first build compiles the large RNNoise weight table and takes a few minutes.
 

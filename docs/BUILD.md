@@ -17,18 +17,20 @@ toolchain isn't pinned. Follow this exactly and the first build is ~3–6 minute
 |------|---------|-------|
 | JDK | **JBR 21** (Android Studio's bundled `jbr`) | Do **not** use JDK 23/24 — too new for this AGP. |
 | Android Studio | Latest stable that bundles JBR 21 | We use its `jbr` as `JAVA_HOME`. |
-| Gradle | **9.4.1** | Provided by the wrapper (`./gradlew`) — don't install separately. |
-| Android Gradle Plugin | **9.2.1** | From `gradle/libs.versions.toml`. |
-| Kotlin / KSP | **2.3.10 / 2.3.2** | |
-| Compose BOM | **2026.02.01** | |
-| Hilt | **2.59.2** | |
-| compileSdk / targetSdk | **36** | |
+| Gradle | **9.9.3** | Provided by the wrapper (`./gradlew`) — don't install separately. |
+| Android Gradle Plugin | **9.5.3** | From `gradle/libs.versions.toml`. |
+| Kotlin / KSP | **2.5.0 / 2.3.15** | |
+| Compose BOM | **2026.12.00** | |
+| Hilt | **2.61** | |
+| compileSdk / targetSdk | **37.2 / 37** | Android uses the major API level for the release target SDK. |
 | minSdk | **28** | |
-| **NDK** | **29.0.14206865** | Pinned in `app/build.gradle.kts` (`ndkVersion`). Must be installed. |
-| **CMake** | **3.22.1** | `cmake_minimum_required` in `cpp/CMakeLists.txt`. |
+| **NDK** | **31.0.16996043** | r31 beta 1, pinned in `gradle/libs.versions.toml`. Must be installed. |
+| **CMake** | **4.1.2** | `cmake_minimum_required` in `cpp/CMakeLists.txt`. |
 | ABI | **arm64-v8a only** | No x86 — use a real arm64 phone or an arm64 emulator image. |
 
 ---
+
+Run `python3 update_dependencies.py --dry-run` from the root to check the catalog, Android SDK tools, Gradle and vendored native sources (Python 3.11+ and Git). Omit `--dry-run` to apply updates and regenerate the Gradle wrapper JAR and launchers.
 
 ## 2. One‑time setup
 
@@ -48,11 +50,11 @@ Do **not** use a system JDK 23/24 or a `.gradle/jdks` download — they cause cr
 Don't let Gradle pick — install them yourself with `sdkmanager` so the versions match:
 ```powershell
 # from your Android SDK's cmdline-tools\latest\bin
-.\sdkmanager "ndk;29.0.14206865" "cmake;3.22.1" "platforms;android-36" "build-tools;36.0.0"
+.\sdkmanager --channel=1 "ndk;31.0.16996043" "cmake;4.1.2" "platforms;android-37.2" "build-tools;37.0.0"
 ```
 Or in Android Studio: **SDK Manager → SDK Tools → tick "Show Package Details"** and select
-**NDK 29.0.14206865** and **CMake 3.22.1**, then Apply. If a *different* NDK is already installed,
-either install this one too or change `ndkVersion` in `app/build.gradle.kts` to the one you have.
+**NDK 31.0.16996043** and **CMake 4.1.2**, then Apply. If a *different* NDK is already installed,
+either install this one too or change the catalog's NDK version in `app/build.gradle.kts` to the one you have.
 
 ### c. `local.properties` (created automatically by Android Studio, or write it)
 At the project root:
@@ -98,8 +100,8 @@ Wireless ADB (no cable): on the phone enable **Developer options → Wireless de
 
 | Symptom | Cause | Fix |
 |--------|-------|-----|
-| Stuck/very long "at NDK", or `NDK not configured` | wrong/missing NDK | Install `ndk;29.0.14206865` (step 2b) or edit `ndkVersion`. |
-| `CMake '3.22.1' was not found` | CMake not installed | Install `cmake;3.22.1` (step 2b). |
+| Stuck/very long "at NDK", or `NDK not configured` | wrong/missing NDK | Install `ndk;31.0.16996043` (step 2b) or update the NDK catalog entry. |
+| `CMake '4.1.2' was not found` | CMake not installed | Install `cmake;4.1.2` (step 2b). |
 | `Unsupported class file major version` / weird AGP crash | JDK too new | Use the **JBR 21** from Android Studio (step 2a). |
 | Native libs missing at runtime / `UnsatisfiedLinkError` on emulator | x86 emulator, arm64‑only APK | Use a physical arm64 phone or an **arm64 system image**. |
 | `gradlew: command not found` in Git‑Bash with spaced path | shell/path quoting | Use PowerShell, or `"./gradlew"` with the dir quoted. |

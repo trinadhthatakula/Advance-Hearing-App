@@ -363,18 +363,18 @@ $ ./gradlew :app:assembleDebug
 $ ./gradlew :app:testDebugUnitTest
 ```
 
-The APK lands in `app/build/outputs/apk/debug/`. The native build needs NDK `29.0.14206865` and CMake `3.22.1`;
+The APK lands in `app/build/outputs/apk/debug/`. The native build needs NDK `31.0.16996043` and CMake `4.1.2`;
 the first build compiles the 724,231-line RNNoise weight table and takes several minutes. Exact setup:
 [docs/BUILD.md](docs/BUILD.md).
 
 | Tool | Version (from the build files) |
 |---|---|
-| Android Gradle Plugin | 9.2.1 |
-| Kotlin | 2.3.10 |
-| Compose BOM | 2026.02.01 |
-| Oboe | 1.10.0 |
-| Hilt | 2.59.2 |
-| compileSdk / minSdk | 36 / 28 |
+| Android Gradle Plugin | 9.5.3 |
+| Kotlin | 2.5.0 |
+| Compose BOM | 2026.12.00 |
+| Oboe | 1.11.2 |
+| Hilt | 2.61 |
+| compileSdk / minSdk | 37.2 / 28 |
 
 ## Structure
 
@@ -386,7 +386,7 @@ the first build compiles the 724,231-line RNNoise weight table and takes several
 | `app/src/main/cpp/jni_bridge.cpp`, `whisper_bridge.cpp` | Kotlin ↔ C++ | 474 |
 | `app/src/main/cpp/wav_recorder.h` | lock-free WAV recording for the Record button | 106 |
 | `app/src/main/cpp/tests/` | offline harness (C++ runner + Python measurements) | 338 |
-| `app/src/main/cpp/enhance/rnnoise/`, `whisper/` | vendored RNNoise (32 files) and whisper.cpp / ggml (78 files) | — |
+| `app/src/main/cpp/enhance/rnnoise/`, `whisper/` | vendored RNNoise and the whisper.cpp / ggml CPU sources | — |
 | `app/src/main/java/…/hark/audio/` | engine wrapper, device lists, output routes | 1,092 |
 | `app/src/main/java/…/hark/service/` | foreground service: start/stop, routing, safety, captions loop | 835 |
 | `app/src/main/java/…/hark/ui/` | Compose screens and view-models | 3,601 |
@@ -399,4 +399,4 @@ settings.
 
 Based on [HARK](https://github.com/thivyan-studios/hark-app) by Thivyan Pillay (Thivyan Studios). BSD 3-Clause — see [LICENSE](LICENSE). Bundled: [RNNoise](https://github.com/xiph/rnnoise) — its licence is in
 [`app/src/main/cpp/enhance/rnnoise/COPYING`](app/src/main/cpp/enhance/rnnoise/COPYING) — and
-[whisper.cpp](https://github.com/ggerganov/whisper.cpp) / ggml, whose licence file is not yet vendored in this repo.
+[whisper.cpp](https://github.com/ggml-org/whisper.cpp) / ggml, distributed under the [vendored MIT licence](app/src/main/cpp/whisper/LICENSE).

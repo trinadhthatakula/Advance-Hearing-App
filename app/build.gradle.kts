@@ -25,9 +25,13 @@ val appVersionName: String = versionProperties.getProperty("APP_VERSION_NAME", "
 
 configure<ApplicationExtension> {
     namespace = "com.thivyanstudios.hark"
-    compileSdk = 36
-    // Pin to the installed side-by-side NDK (needed for the CMake/native build).
-    ndkVersion = "29.0.14206865"
+    compileSdk {
+        version = release(libs.versions.androidApi.get().toInt()) {
+            minorApiLevel = libs.versions.androidApiMinor.get().toInt()
+        }
+    }
+    buildToolsVersion = libs.versions.androidBuildTools.get()
+    ndkVersion = libs.versions.ndk.get()
 
     dependenciesInfo {
         includeInApk = false
@@ -41,7 +45,8 @@ configure<ApplicationExtension> {
         // installable applicationId changes.
         applicationId = "com.thivyanstudios.advancehearing"
         minSdk = 28
-        targetSdk = 36
+        // Android's target SDK is a major API level, including on minor SDK releases.
+        targetSdk = libs.versions.androidApi.get().toInt()
         versionCode = appVersionCode
         versionName = appVersionName
 
@@ -91,6 +96,7 @@ configure<ApplicationExtension> {
 
     externalNativeBuild {
         cmake {
+            version = libs.versions.cmake.get()
             path = file("src/main/cpp/CMakeLists.txt")
         }
     }
@@ -98,6 +104,11 @@ configure<ApplicationExtension> {
     testOptions {
         unitTests.isReturnDefaultValues = true
     }
+}
+
+// Hilt's separate javac processor must be able to read this project's Kotlin metadata.
+configurations.matching { it.name.startsWith("hiltAnnotationProcessor") }.configureEach {
+    resolutionStrategy.force(libs.kotlin.metadata.jvm.get())
 }
 
 dependencies {

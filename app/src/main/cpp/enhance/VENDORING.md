@@ -1,44 +1,21 @@
-# Noise Reduction — Vendoring Guide
+# Noise reduction dependencies
 
-The `AudioEnhancer` (`audio_enhancer.h/.cpp`) is wired into the engine's output path and
-driven by the existing **Noise Suppression** toggle, but ships as a **pass-through** until
-you vendor one or both denoisers below. Both are BSD-3 (safe for a closed app). See
-`docs/research/03-NOISE-REDUCTION.md` for the full evaluation.
+The app and offline DSP harness build the same RNNoise sources. `AudioEnhancer` supplies 480-sample frames at 48 kHz. The live engine runs RNNoise on a worker thread and aligns its output with the dry signal before mixing.
 
-Integration points already in place:
-- `HarkAudioEngine::start()` calls `mEnhancer.configure(sampleRate, 1)`.
-- `HarkAudioEngine::setNoiseSuppressionEnabled()` sets `NrMode::Both`/`Off`.
-- `HarkAudioEngine::onAudioReady()` (output) calls `mEnhancer.process(outputData, framesRead)`.
-- `CMakeLists.txt` compiles `enhance/audio_enhancer.cpp` and has commented blocks for both libs.
+The [source pin](rnnoise/UPSTREAM) records the Xiph commit. The original app already used fixes newer than RNNoise's v0.2 tag. The updater follows Xiph's default branch, reads the model digest from that revision and verifies the downloaded archive against its SHA-256 before importing the generated C weights.
 
----
+Run `python3 update_dependencies.py --dry-run` from the repository root to inspect all upstream versions, or `python3 tools/update_native.py` to refresh the bundled native sources alone. The [offline DSP harness](../tests/README.md) exercises the imported model with the app's processing chain.
 
-## 1. RNNoise (recommended first — tiny, ~0 look-ahead)
-Repo: https://github.com/xiph/rnnoise (BSD-3)
-
-1. Clone into `app/src/main/cpp/enhance/rnnoise/` (keep `src/`, `include/`; run `autogen.sh`
-   on a dev box first to fetch the model, or commit a `rnnoise_data.c`).
-2. In `CMakeLists.txt`, uncomment the **RNNoise** block (adds `src/*.c` and the include dir)
-   and add `target_compile_definitions(hark PRIVATE HARK_USE_RNNOISE)`.
-3. Rebuild. `audio_enhancer.cpp` already calls `rnnoise_create` / `rnnoise_process_frame`
-   (480-sample, int16-scaled-float frames) / `rnnoise_destroy`.
-4. **TODO for production:** add a cross-block ring buffer so the `< 480` leftover samples at
-   each block boundary aren't passed through unprocessed; and resample if the device rate is
-   not 48 kHz (RNNoise is 48 kHz only).
-
-## 2. WebRTC APM (NS + AEC + AGC — biggest win for a hearing app)
+## Proposed WebRTC APM (NS + AEC + AGC — biggest win for a hearing app)
 Repo: https://gitlab.freedesktop.org/pulseaudio/webrtc-audio-processing (BSD-3)
 Prebuilt Android `.so`: https://github.com/Yishiba/chromium_libwebrtc_audio_preprocessing_for_android
 
 1. Either build the standalone module with Meson + Android cross-files for each ABI
    (`arm64-v8a`, `armeabi-v7a`, `x86_64`), or drop a prebuilt static/shared lib under
    `enhance/webrtc/libs/<ABI>/` and headers under `enhance/webrtc/include/`.
-2. In `CMakeLists.txt`, uncomment the **WebRTC APM** block + the `add_library(... IMPORTED)`
-   + `target_link_libraries(hark webrtc_apm)` + `target_compile_definitions(hark PRIVATE HARK_USE_WEBRTC_APM)`.
-3. In `audio_enhancer.cpp`, finish the `process()` WebRTC branch: feed `audio` through
-   `apm->ProcessStream(...)` in fixed **10 ms** frames using `webrtc::StreamConfig`
-   (e.g. 480 samples @ 48 kHz mono). `configure()` already builds + configures the APM
-   (HPF + AEC3 + AGC2 + high NS).
+2. Add a CMake target for the APM library and link it to the native engine.
+3. Configure APM in `audio_enhancer.cpp` and feed `apm->ProcessStream(...)` fixed
+   **10 ms** frames using `webrtc::StreamConfig` (480 samples at 48 kHz mono).
 4. **AEC note:** to cancel the device's own output leaking into the mic you must also call
    `apm->ProcessReverseStream()` with the playback signal. The current engine is a monitor
    loop (mic→speaker); feed the output block as the reverse stream for true echo control.
