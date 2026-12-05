@@ -55,10 +55,11 @@ class SettingsViewModelTest {
         }
         audioEngine = mock {
             on { events } doReturn audioEngineEvents
+            on { devices } doReturn MutableStateFlow(com.thivyanstudios.hark.audio.AudioDevices())
         }
         whisperModelManager = mock {
             on { downloadProgress } doReturn MutableStateFlow<Map<String, Float>>(emptyMap())
-            on { modelStoreUpdateTrigger } doReturn MutableStateFlow(0L)
+            on { downloadedIds } doReturn kotlinx.coroutines.flow.flowOf(emptySet())
             on { availableModels } doReturn emptyList()
         }
         

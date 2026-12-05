@@ -1,6 +1,5 @@
 package com.thivyanstudios.hark.ui.screens
 
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -10,12 +9,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
@@ -160,6 +160,10 @@ fun SettingsSwitchRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .toggleable(value = checked, enabled = enabled, role = Role.Switch) {
+                if (hapticFeedbackEnabled) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                onCheckedChange(it)
+            }
             .padding(vertical = 12.dp)
             .alpha(if (enabled) 1f else 0.5f),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -181,12 +185,7 @@ fun SettingsSwitchRow(
         )
         Switch(
             checked = checked,
-            onCheckedChange = {
-                if (hapticFeedbackEnabled) {
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                }
-                onCheckedChange(it)
-            },
+            onCheckedChange = null,
             enabled = enabled,
             thumbContent = if (checked) {
                 {

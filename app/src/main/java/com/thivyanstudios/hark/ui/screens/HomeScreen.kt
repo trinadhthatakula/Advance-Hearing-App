@@ -27,11 +27,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -42,6 +40,7 @@ import com.thivyanstudios.hark.audio.model.OutputRoute
 import com.thivyanstudios.hark.ui.theme.HarkText
 import com.thivyanstudios.hark.ui.theme.SquishyBox
 import com.thivyanstudios.hark.util.Constants
+import com.thivyanstudios.hark.service.CaptionStatus
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
@@ -50,7 +49,9 @@ fun HomeScreen(
     isStreaming: Boolean,
     onStreamButtonClick: () -> Unit,
     hapticFeedbackEnabled: Boolean,
-    isModelAvailable: Boolean,
+    captionStatus: CaptionStatus,
+    captionsOnly: Boolean,
+    playbackLevel: Float,
     currentOutput: OutputRoute = OutputRoute.NONE,
     audioLevel: Float = 0f,
     soundHue: Float = 0f,
@@ -83,8 +84,6 @@ fun HomeScreen(
     onToggleRecording: () -> Unit = {},
     onExportRecording: () -> Unit = {}
 ) {
-    var isButtonEnabled by remember { mutableStateOf(true) }
-    
     val infiniteTransition = rememberInfiniteTransition(label = "PulseTransition")
     
     // Base pulse animation
@@ -112,19 +111,7 @@ fun HomeScreen(
         label = "ButtonColor"
     )
 
-    LaunchedEffect(isStreaming) {
-        isButtonEnabled = true
-    }
-
-    LaunchedEffect(isButtonEnabled) {
-        if (!isButtonEnabled) {
-            delay(5000L)
-            isButtonEnabled = true
-        }
-    }
-
     val scrollState = rememberScrollState()
-    val navigationBarsPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     var controlsExpanded by remember { mutableStateOf(false) }
 
     Box(
@@ -147,19 +134,19 @@ fun HomeScreen(
                 style = MaterialTheme.typography.labelLarge.copy(
                     letterSpacing = 4.sp,
                     fontWeight = FontWeight.Bold,
-                    color = if (isStreaming) Color(0xFF4CAF50) else MaterialTheme.colorScheme.onSurfaceVariant
+                    color = if (isStreaming) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             )
             Spacer(modifier = Modifier.height(8.dp))
             HarkText(
                 text = if (isStreaming) "Tap to stop" else "Tap the mic to start",
                 style = MaterialTheme.typography.bodyMedium.copy(
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             )
-            if (currentOutput.isConnected) {
+            if (isStreaming || currentOutput.isConnected) {
                 Spacer(modifier = Modifier.height(16.dp))
-                OutputRouteBadge(route = currentOutput)
+                OutputRouteBadge(currentOutput, isStreaming, captionsOnly)
             }
 
             Spacer(modifier = Modifier.height(32.dp))
@@ -183,15 +170,10 @@ fun HomeScreen(
                     }
                 }
                 SquishyBox(
-                    onClick = {
-                        if (isButtonEnabled) {
-                            isButtonEnabled = false
-                            onStreamButtonClick()
-                        }
-                    },
+                    onClick = onStreamButtonClick,
                     modifier = Modifier.size(140.dp),
                     backgroundColor = buttonColor,
-                    enabled = isButtonEnabled,
+                    enabled = true,
                     hapticFeedbackEnabled = hapticFeedbackEnabled
                 ) {
                     Column(
@@ -201,34 +183,19 @@ fun HomeScreen(
                         Image(
                             painter = if (isStreaming) painterResource(id = R.drawable.ic_mic_on)
                                       else painterResource(id = R.drawable.ic_mic_off),
-                            contentDescription = stringResource(R.string.cd_stream_button),
+                            contentDescription = if (isStreaming) "Stop listening" else "Start listening",
                             modifier = Modifier.size(72.dp)
                         )
                     }
                 }
             }
 
-            // Activity chip
-            if (isStreaming && isModelAvailable) {
-                Spacer(modifier = Modifier.height(16.dp))
-                Row(
-                    modifier = Modifier
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f), RoundedCornerShape(20.dp))
-                        .padding(horizontal = 16.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(modifier = Modifier.size(6.dp).background(Color(0xFF4CAF50), CircleShape))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Whisper is running",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-                    )
-                }
+            if (isStreaming && captionStatus != CaptionStatus.Idle) {
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(captionStatus.description(), color = MaterialTheme.colorScheme.onSurface)
             }
 
-            // Two live waveforms: raw mic IN, and what's sent to the speaker OUT
-            // (input level scaled by the current Boost + Mic + Extra-loudness gain).
+            // The playback meter uses the samples that pass the native route check.
             if (isStreaming) {
                 Spacer(modifier = Modifier.height(20.dp))
                 // Optional: colour the waveform by the sound's character (ZCR hue) so the
@@ -257,20 +224,14 @@ fun HomeScreen(
                     barColor = if (colorBySound) soundColor else Color(0xFF4CAF50)
                 )
                 Spacer(modifier = Modifier.height(10.dp))
-                // Output = mic-level (already includes mic gain) × Boost + Extra loudness.
-                val gainFactor = Math.pow(
-                    10.0,
-                    ((boostGainDb + extraLoudness * 6f) / 20.0)
-                ).toFloat()
-                val outLevel = (audioLevel * gainFactor).coerceIn(0f, 1f)
                 HarkText(
-                    text = "🔊 To speaker",
+                    text = "Playback level",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.fillMaxWidth()
                 )
                 WaveMeter(
-                    level = outLevel,
+                    level = playbackLevel,
                     modifier = Modifier.fillMaxWidth().height(48.dp),
                     barColor = if (colorBySound) soundColor else Color(0xFF2196F3)
                 )
@@ -387,7 +348,7 @@ fun HomeScreen(
             }
 
             // Clear the floating bottom navigation bar.
-            Spacer(modifier = Modifier.height(140.dp + navigationBarsPadding))
+            Spacer(modifier = Modifier.height(24.dp))
         }
     }
 }
@@ -541,7 +502,18 @@ private fun WaveMeter(level: Float, modifier: Modifier = Modifier, barColor: Col
  * since 150–300 ms makes real-time monitoring unusable (see docs/research/05).
  */
 @Composable
-private fun OutputRouteBadge(route: OutputRoute) {
+private fun OutputRouteBadge(route: OutputRoute, streaming: Boolean, captionsOnly: Boolean) {
+    if (!streaming || captionsOnly || !route.allowsMonitoring) {
+        Text(
+            when {
+                !streaming -> "Available output · ${route.label}"
+                captionsOnly -> "Capture active · output muted in captions-only mode"
+                else -> "Output muted · connect earphones"
+            },
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        return
+    }
     val dotColor = when (route.latencyClass) {
         LatencyClass.LIVE -> Color(0xFF4CAF50)      // green
         LatencyClass.MARGINAL -> Color(0xFFFFB300)  // amber
@@ -582,7 +554,7 @@ private fun OutputRouteBadge(route: OutputRoute) {
             Text(
                 text = "Bluetooth (A2DP) adds noticeable delay — use wired/USB for true live audio.",
                 style = MaterialTheme.typography.labelSmall,
-                color = Color(0xFFF44336).copy(alpha = 0.9f),
+                color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.padding(horizontal = 24.dp)
             )
         } else if (statusWord.isNotEmpty()) {
@@ -590,7 +562,7 @@ private fun OutputRouteBadge(route: OutputRoute) {
             Text(
                 text = statusWord,
                 style = MaterialTheme.typography.labelSmall,
-                color = dotColor.copy(alpha = 0.9f)
+                color = MaterialTheme.colorScheme.onSurface
             )
         }
     }

@@ -11,11 +11,11 @@ import com.thivyanstudios.hark.audio.model.AudioEngineEvent
 import com.thivyanstudios.hark.audio.model.AudioProcessingConfig
 import com.thivyanstudios.hark.audio.processor.AudioProcessor
 import com.thivyanstudios.hark.audio.stream.AudioStreamManager
-import com.thivyanstudios.hark.di.IoDispatcher
 import com.thivyanstudios.hark.util.HarkLog
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlin.math.roundToInt
-import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -25,8 +25,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import javax.inject.Inject
 import javax.inject.Singleton
 
+data class AudioDevices(val inputs: List<AudioDeviceOption> = emptyList(), val outputs: List<AudioDeviceOption> = emptyList())
+
 /** A selectable audio device. id matches AudioDeviceInfo.id; id == AUTO means system default. */
-data class AudioDeviceOption(val id: Int, val label: String) {
+data class AudioDeviceOption(val id: Int, val label: String, val type: Int = 0) {
     companion object { const val AUTO = -1 }
 }
 
@@ -39,8 +41,7 @@ class AudioEngine @Inject constructor(
     @ApplicationContext private val context: Context,
     private val audioProcessor: AudioProcessor,
     private val streamManager: AudioStreamManager,
-    val events: Channel<AudioEngineEvent>,
-    @IoDispatcher private val ioDispatcher: CoroutineDispatcher
+    val events: Channel<AudioEngineEvent>
 ) {
     private val _isStreaming = MutableStateFlow(false)
     val isStreaming: StateFlow<Boolean> = _isStreaming.asStateFlow()
@@ -63,8 +64,23 @@ class AudioEngine @Inject constructor(
 
     private val _isRecording = MutableStateFlow(false)
     val isRecording: StateFlow<Boolean> = _isRecording.asStateFlow()
-    private var micWavPath: String? = null
-    private var outWavPath: String? = null
+    // One owner across service re-creation, including the previous session's teardown.
+    val sessionMutex = kotlinx.coroutines.sync.Mutex()
+    private val _devices = MutableStateFlow(AudioDevices())
+    val devices = _devices.asStateFlow()
+
+    fun refreshDevices() {
+        _devices.value = AudioDevices(connectedInputDeviceOptions(), connectedOutputDeviceOptions())
+    }
+
+    val mediaVolume = kotlinx.coroutines.flow.callbackFlow {
+        val observer = object : android.database.ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) { trySend(getDeviceVolume()) }
+        }
+        context.contentResolver.registerContentObserver(android.provider.Settings.System.CONTENT_URI, true, observer)
+        trySend(getDeviceVolume())
+        awaitClose { context.contentResolver.unregisterContentObserver(observer) }
+    }.distinctUntilChanged()
 
     init {
         loadNativeLibrary()
@@ -127,10 +143,12 @@ class AudioEngine @Inject constructor(
         return audioManager.getProperty(AudioManager.PROPERTY_OUTPUT_FRAMES_PER_BUFFER)?.toIntOrNull() ?: 192
     }
 
+    @Synchronized
     fun stop() {
         if (!_isStreaming.value) return
         _isStreaming.value = false
 
+        stopRecording()
         try { loudnessEnhancer?.release() } catch (_: Exception) {}
         loudnessEnhancer = null
 
@@ -216,7 +234,7 @@ class AudioEngine @Inject constructor(
     /** Selectable input (mic) devices, each with its AudioDeviceInfo id. */
     fun connectedInputDeviceOptions(): List<AudioDeviceOption> = try {
         audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS)
-            .map { AudioDeviceOption(it.id, "${it.productName} • ${deviceTypeLabel(it.type)}") }
+            .map { AudioDeviceOption(it.id, "${it.productName} • ${deviceTypeLabel(it.type)}", it.type) }
             .distinctBy { it.id }
     } catch (e: Exception) { emptyList() }
 
@@ -224,46 +242,8 @@ class AudioEngine @Inject constructor(
     fun connectedOutputDeviceOptions(): List<AudioDeviceOption> = try {
         audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
             .filter { it.type != android.media.AudioDeviceInfo.TYPE_TELEPHONY }
-            .map { AudioDeviceOption(it.id, "${it.productName} • ${deviceTypeLabel(it.type)}") }
+            .map { AudioDeviceOption(it.id, "${it.productName} • ${deviceTypeLabel(it.type)}", it.type) }
             .distinctBy { it.id }
-    } catch (e: Exception) { emptyList() }
-
-    /** True if the given input device id is currently connected. */
-    fun isInputDeviceConnected(id: Int): Boolean = id > 0 && try {
-        audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS).any { it.id == id }
-    } catch (e: Exception) { false }
-
-    /** True if the given output device id is currently connected. */
-    fun isOutputDeviceConnected(id: Int): Boolean = id > 0 && try {
-        audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { it.id == id }
-    } catch (e: Exception) { false }
-
-    /** True if the output device with this id is the phone's own speaker or earpiece. */
-    fun isBuiltInOutput(id: Int): Boolean = id > 0 && try {
-        audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any {
-            it.id == id && (it.type == android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER ||
-                it.type == android.media.AudioDeviceInfo.TYPE_BUILTIN_EARPIECE)
-        }
-    } catch (e: Exception) { false }
-
-    /** AudioDeviceInfo id of the phone's built-in mic, or -1. */
-    fun builtInMicId(): Int = try {
-        audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS)
-            .firstOrNull { it.type == android.media.AudioDeviceInfo.TYPE_BUILTIN_MIC }?.id ?: -1
-    } catch (e: Exception) { -1 }
-
-    /** Human-readable list of connected input (mic) devices. */
-    fun connectedInputDevices(): List<String> = try {
-        audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS).map { d ->
-            val t = when (d.type) {
-                android.media.AudioDeviceInfo.TYPE_BUILTIN_MIC -> "Phone mic"
-                android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> "Bluetooth"
-                android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET -> "Wired headset"
-                android.media.AudioDeviceInfo.TYPE_USB_HEADSET, android.media.AudioDeviceInfo.TYPE_USB_DEVICE -> "USB"
-                else -> "Other"
-            }
-            "${d.productName} • $t"
-        }.distinct()
     } catch (e: Exception) { emptyList() }
 
     fun setNoiseSuppressionEnabled(enabled: Boolean) {
@@ -309,10 +289,9 @@ class AudioEngine @Inject constructor(
         applyToNative { nativeSetProximityFocus(it, focus.coerceIn(-1f, 1f)) }
     }
 
-    /** Silence the monitor output (capture, processing, meters and recording keep running). */
-    fun setOutputMuted(muted: Boolean) {
-        applyToNative { nativeSetOutputMuted(it, muted) }
-    }
+    fun routedOutput() = applyToNativeInt { nativeRoutedOutput(it) }
+    fun approveOutput(id: Int) = applyToNative { nativeApproveOutput(it, id) }
+    fun playbackLevel() = if (nativeHandle != 0L) nativePlaybackLevel(nativeHandle) else 0f
 
     /** 0..1 depth of own-voice reduction (turns down sound much louder than a talker). */
     fun setOwnVoiceReduction(amount: Float) {
@@ -397,6 +376,10 @@ class AudioEngine @Inject constructor(
 
     // --- Whisper AI Bridge ---
 
+    fun interruptInference() { if (isNativeLibraryLoaded) nativeSetInferenceInterrupted(true) }
+    fun allowInference() { if (isNativeLibraryLoaded) nativeSetInferenceInterrupted(false) }
+    private external fun nativeSetInferenceInterrupted(interrupted: Boolean)
+
     fun initWhisper(modelPath: String): Boolean {
         if (!isNativeLibraryLoaded) return false
         return try {
@@ -425,24 +408,25 @@ class AudioEngine @Inject constructor(
 
     // --- Diagnostic WAV recording (raw mic + processed output) ---
 
+    @Synchronized
     fun startRecording() {
-        if (_isRecording.value) return
-        val dir = File(context.filesDir, "debug").apply { mkdirs() }
+        if (_isRecording.value || !_isStreaming.value) return
+        val dir = File(context.filesDir, "recordings/${java.util.UUID.randomUUID()}").apply { mkdirs() }
         val mic = File(dir, "mic_input.wav")
         val out = File(dir, "processed_output.wav")
         val rate = getOptimalSampleRate()
         var ok = false
         applyToNative { ok = nativeStartRecording(it, mic.absolutePath, out.absolutePath, rate) }
         if (ok) {
-            micWavPath = mic.absolutePath
-            outWavPath = out.absolutePath
             _isRecording.value = true
             HarkLog.i(TAG, "Recording to ${dir.absolutePath}")
         } else {
+            dir.deleteRecursively()
             sendError("Could not start recording")
         }
     }
 
+    @Synchronized
     fun stopRecording() {
         if (!_isRecording.value) return
         applyToNative { nativeStopRecording(it) }
@@ -450,10 +434,17 @@ class AudioEngine @Inject constructor(
     }
 
     /** Share the recorded WAV files (mic + processed output) via a chooser. */
-    fun exportRecordings() {
-        if (_isRecording.value) stopRecording()
-        val files = listOfNotNull(micWavPath, outWavPath).map { File(it) }
-            .filter { it.exists() && it.length() > 44L }
+    fun recordedTakes(): List<File> {
+        stopRecording()
+        val dirs = File(context.filesDir, "recordings").listFiles().orEmpty().toList() + File(context.filesDir, "debug")
+        return dirs.filter { dir -> recordingFiles(dir).isNotEmpty() }.sortedByDescending { it.lastModified() }
+    }
+
+    private fun recordingFiles(dir: File) = listOf("mic_input.wav", "processed_output.wav")
+        .map { File(dir, it) }.filter { it.length() > 44 }
+
+    fun exportRecordings(dir: File) {
+        val files = recordingFiles(dir)
         if (files.isEmpty()) { sendError("No recording to export yet — record first."); return }
         try {
             val uris = ArrayList<Uri>(files.map {
@@ -505,7 +496,9 @@ class AudioEngine @Inject constructor(
     private external fun nativeStopRecording(handle: Long)
     private external fun nativeSetProximityFocus(handle: Long, focus: Float)
     private external fun nativeSetOwnVoiceReduction(handle: Long, amount: Float)
-    private external fun nativeSetOutputMuted(handle: Long, muted: Boolean)
+    private external fun nativeApproveOutput(handle: Long, device: Int)
+    private external fun nativeRoutedOutput(handle: Long): Int
+    private external fun nativePlaybackLevel(handle: Long): Float
     private external fun nativeReadTranscriptionData(handle: Long, target: FloatArray, offset: Int, numFrames: Int): Int
     private external fun nativeGetTranscriptionLevel(handle: Long): Float
     private external fun nativeGetSoundHue(handle: Long): Float
@@ -515,6 +508,7 @@ class AudioEngine @Inject constructor(
     private external fun nativeReleaseWhisper()
 
     companion object {
+        const val DISCONNECTED_ROUTE = -2
         private const val TAG = "AudioEngine"
     }
 }

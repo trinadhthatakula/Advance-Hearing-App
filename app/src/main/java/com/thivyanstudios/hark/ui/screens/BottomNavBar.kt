@@ -5,18 +5,21 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
@@ -37,12 +40,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -55,7 +59,7 @@ fun BottomNavBar(
     currentRoute: String,
     onNavigate: (String) -> Unit,
     hapticFeedbackEnabled: Boolean,
-    isModelAvailable: Boolean,
+    showCaptions: Boolean,
     modifier: Modifier = Modifier
 ) {
     val navigationBarsPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -70,48 +74,66 @@ fun BottomNavBar(
             modifier = Modifier
                 .widthIn(max = 440.dp)
                 .fillMaxWidth()
-                .height(68.dp),
+                .heightIn(min = 64.dp),
             shape = RoundedCornerShape(34.dp),
             color = MaterialTheme.colorScheme.surfaceVariant,
             tonalElevation = 8.dp,
             shadowElevation = 12.dp,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
         ) {
-            Row(
-                modifier = Modifier.fillMaxSize(),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                AnimatedNavigationBarItem(
-                    icon = Icons.Rounded.Mic,
-                    labelResId = R.string.nav_stream,
-                    selected = currentRoute == Navigation.ROUTE_HOME,
-                    onClick = { onNavigate(Navigation.ROUTE_HOME) },
-                    hapticFeedbackEnabled = hapticFeedbackEnabled
-                )
-                if (isModelAvailable) {
+            BoxWithConstraints {
+                val labels = buildList {
+                    add(stringResource(R.string.nav_stream))
+                    if (showCaptions) add(stringResource(R.string.nav_transcribe))
+                    add(stringResource(R.string.nav_history))
+                    add(stringResource(R.string.nav_settings))
+                }
+                val labelStyle = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                val measurer = rememberTextMeasurer()
+                val longestLabel = labels.maxOf { measurer.measure(it, style = labelStyle).size.width }
+                val minTabWidth = with(LocalDensity.current) { longestLabel.toDp() } + 8.dp
+                val columns = if (minTabWidth * labels.size <= maxWidth) labels.size else 2
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth().selectableGroup(),
+                    maxItemsInEachRow = columns,
+                    horizontalArrangement = Arrangement.Center,
+                    itemVerticalAlignment = Alignment.CenterVertically
+                ) {
                     AnimatedNavigationBarItem(
-                        icon = Icons.Rounded.RecordVoiceOver,
-                        labelResId = R.string.nav_transcribe,
-                        selected = currentRoute == Navigation.ROUTE_TRANSCRIBE,
-                        onClick = { onNavigate(Navigation.ROUTE_TRANSCRIBE) },
+                        modifier = Modifier.weight(1f),
+                        icon = Icons.Rounded.Mic,
+                        labelResId = R.string.nav_stream,
+                        selected = currentRoute == Navigation.ROUTE_HOME,
+                        onClick = { onNavigate(Navigation.ROUTE_HOME) },
                         hapticFeedbackEnabled = hapticFeedbackEnabled
                     )
+                    if (showCaptions) {
+                        AnimatedNavigationBarItem(
+                            modifier = Modifier.weight(1f),
+                            icon = Icons.Rounded.RecordVoiceOver,
+                            labelResId = R.string.nav_transcribe,
+                            selected = currentRoute == Navigation.ROUTE_TRANSCRIBE,
+                            onClick = { onNavigate(Navigation.ROUTE_TRANSCRIBE) },
+                            hapticFeedbackEnabled = hapticFeedbackEnabled
+                        )
+                    }
                     AnimatedNavigationBarItem(
+                        modifier = Modifier.weight(1f),
                         icon = Icons.Rounded.History,
                         labelResId = R.string.nav_history,
                         selected = currentRoute == Navigation.ROUTE_HISTORY,
                         onClick = { onNavigate(Navigation.ROUTE_HISTORY) },
                         hapticFeedbackEnabled = hapticFeedbackEnabled
                     )
+                    AnimatedNavigationBarItem(
+                        modifier = Modifier.weight(1f),
+                        icon = Icons.Rounded.Settings,
+                        labelResId = R.string.nav_settings,
+                        selected = currentRoute == Navigation.ROUTE_SETTINGS,
+                        onClick = { onNavigate(Navigation.ROUTE_SETTINGS) },
+                        hapticFeedbackEnabled = hapticFeedbackEnabled
+                    )
                 }
-                AnimatedNavigationBarItem(
-                    icon = Icons.Rounded.Settings,
-                    labelResId = R.string.nav_settings,
-                    selected = currentRoute == Navigation.ROUTE_SETTINGS,
-                    onClick = { onNavigate(Navigation.ROUTE_SETTINGS) },
-                    hapticFeedbackEnabled = hapticFeedbackEnabled
-                )
             }
         }
     }
@@ -159,7 +181,9 @@ fun AnimatedNavigationBarItem(
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(16.dp))
-            .clickable(
+            .selectable(
+                selected = selected,
+                role = Role.Tab,
                 interactionSource = interactionSource,
                 indication = null,
                 enabled = enabled
@@ -169,7 +193,7 @@ fun AnimatedNavigationBarItem(
                 }
                 onClick()
             }
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(horizontal = 3.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center
     ) {
         Column(
@@ -178,7 +202,7 @@ fun AnimatedNavigationBarItem(
         ) {
             Icon(
                 imageVector = icon,
-                contentDescription = stringResource(labelResId),
+                contentDescription = null,
                 tint = iconColor,
                 modifier = Modifier
                     .size(26.dp)

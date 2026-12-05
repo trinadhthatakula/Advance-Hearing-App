@@ -38,6 +38,9 @@ data class OutputRoute(
 ) {
     val isConnected: Boolean get() = latencyClass != LatencyClass.NONE
 
+    val allowsMonitoring: Boolean get() = isOutputDevice(type) &&
+        type != AudioDeviceInfo.TYPE_BUILTIN_SPEAKER && type != AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
+
     companion object {
         val NONE = OutputRoute(
             type = -1,

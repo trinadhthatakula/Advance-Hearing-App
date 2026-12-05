@@ -97,15 +97,14 @@ Captured on a Redmi `2311DRK48I` (Android 16) running v1.4.0. The sliders show t
 |---|---|
 | `RECORD_AUDIO` | the microphone is the input |
 | `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MICROPHONE` | keeps listening with the screen off |
-| `POST_NOTIFICATIONS` | the notification a foreground service must show |
+| `POST_NOTIFICATIONS` | optional notification drawer visibility while listening |
 | `WAKE_LOCK` | keeps the CPU awake while streaming |
 | `MODIFY_AUDIO_SETTINGS` | the device-volume slider and audio routing |
-| `BLUETOOTH`, `BLUETOOTH_ADMIN`, `BLUETOOTH_CONNECT` | listing and routing to Bluetooth devices |
 | `INTERNET` | downloading a Whisper caption model; nothing else |
 
 Audio is processed on the phone and is not uploaded. The only network code is the model download in
 `WhisperModelManager.kt`, which fetches from `huggingface.co/ggerganov/whisper.cpp`. Recordings made with the
-Record button stay in the app's private storage until you export them.
+Record button stay in private storage until you export them. Export lets you choose a previous take after restarting the app. Android backup and device transfer include only DataStore settings. Captions are saved to History when listening stops. Save to History and Discard are also available during capture.
 
 ## What the app does to the sound
 
@@ -124,23 +123,11 @@ in full-duplex mode at 48 kHz.
 An earlier version raised the media volume on start and could feed the phone speaker back into its own
 microphone. v1.4.0 removes all three causes:
 
-- the app never changes the media volume;
+- starting a listening session preserves the media volume you set;
 - there is no fallback engine — if the native engine cannot start, nothing plays;
 - output is muted when it would go to the phone's own speaker or earpiece, including when you pick one by hand.
 
-<!-- src: app/src/main/java/com/thivyanstudios/hark/service/AudioStreamingService.kt -->
-```kotlin
-private fun applyOutputSafety(route: OutputRoute) {
-    val unsafe = !route.isConnected || pinnedOutputIsBuiltIn ||
-        route.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER ||
-        route.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
-    audioEngine.setOutputMuted(unsafe)
-    if (unsafe && _isStreaming.value) {
-        audioEngine.sendError("No earphones connected: sound output is muted to prevent feedback.")
-    }
-}
-```
-Full code: [AudioStreamingService.kt, lines 324–332](app/src/main/java/com/thivyanstudios/hark/service/AudioStreamingService.kt#L324-L332)
+The native stream opens muted. The service resolves Oboe’s routed device ID and approves a recognized external output. The audio callback checks that the current route still matches that approval before writing playback samples. An unknown, mirrored or built-in route stays muted. Capture and recording continue.
 
 ## How it works
 
@@ -172,8 +159,9 @@ oboe::DataCallbackResult HarkAudioEngine::processDuplex(
         mChain.process(mDryBuf, mWetBuf, n, params, mOutL, mOutR);
     }
 
-    // Muted: the processed signal is still recorded and metered, but nothing is played.
-    const bool muted = mOutputMuted.load(std::memory_order_acquire);
+    // A muted stream may still record the processed signal. The playback meter stays at zero.
+    const int32_t route = routedOutput();
+    const bool muted = route <= 0 || route != mApprovedDevice.load();
     for (int i = 0; i < n; ++i) {
         float l = mOutL[i];
         float r = mOutR[i];
@@ -347,15 +335,15 @@ whether the worker thread keeps up (the app logs this as `denoiserMissedFrames` 
 
 ## Live captions
 
-Turn on **Show transcription tabs** in Settings and download a model. The microphone feed is low-passed at 7 kHz,
+Turn on **Enable live captions** in Settings and download a model. The microphone feed is low-passed at 7 kHz,
 resampled to 16 kHz and passed to whisper.cpp on the phone.
 
 | Model | Download size |
 |---|---|
-| Tiny (Fastest) — `ggml-tiny.en-q8_0` | 31 MB |
-| Base (Standard) — `ggml-base-q8_0` | 77 MB |
-| Base English (Improved) — `ggml-base.en-q8_0` | 77 MB |
-| Turbo (Flagship Only) — `ggml-large-v3-turbo-q5_0` | 550 MB |
+| Tiny (Fastest) — `ggml-tiny.en-q8_0` | 41.5 MiB |
+| Base (Standard) — `ggml-base-q8_0` | 78.0 MiB |
+| Base English (Improved) — `ggml-base.en-q8_0` | 78.0 MiB |
+| Turbo (Flagship Only) — `ggml-large-v3-turbo-q5_0` | 547.4 MiB |
 
 ## Build
 

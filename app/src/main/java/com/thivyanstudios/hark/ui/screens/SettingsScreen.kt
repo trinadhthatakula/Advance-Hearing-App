@@ -27,7 +27,6 @@ import com.thivyanstudios.hark.R
 import com.thivyanstudios.hark.ui.theme.HarkText
 import com.thivyanstudios.hark.ui.theme.SquishyBox
 import com.thivyanstudios.hark.ui.viewmodel.SettingsViewModel
-import com.thivyanstudios.hark.util.Constants
 
 import java.util.Locale
 
@@ -193,9 +192,7 @@ fun SettingsScreen(
             // Section: Audio devices (input + output routing)
             SettingsGroup(title = "Audio devices") {
                 HarkText(
-                    text = "🎧 Tip: to stop feedback howling, put the microphone and the sound " +
-                           "output on DIFFERENT devices — e.g. mic on a Bluetooth earbud and sound " +
-                           "to the phone speaker, or mic on the phone and sound to a wired headset.",
+                    text = "Use wired or Bluetooth earphones for listening. The built-in speaker and earpiece stay muted.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -251,6 +248,9 @@ fun SettingsScreen(
                 )
 
                 uiState.availableModels.forEach { model ->
+                    if (model.id in uiState.downloadErrors) {
+                        Text("Download failed. Tap Download to retry.", color = MaterialTheme.colorScheme.error)
+                    }
                     WhisperModelItem(
                         model = model,
                         isSelected = uiState.selectedModelId == model.id,
@@ -491,7 +491,7 @@ fun SettingsScreen(
                 style = MaterialTheme.typography.labelMedium
             )
             
-            Spacer(modifier = Modifier.height(180.dp)) // Leave room for navbar
+            Spacer(modifier = Modifier.height(24.dp))
         }
 
         // Fading Header Overlay to prevent UI from scrolling into status bar

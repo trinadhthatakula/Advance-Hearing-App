@@ -17,7 +17,7 @@ data class UserPreferences(
     val extraLoudness: Float = 0f,         // 0..1 platform LoudnessEnhancer (>100% boost)
     val bypassBluetoothChecks: Boolean = false,
     val transcriptModeEnabled: Boolean = false,
-    val showTranscription: Boolean = true,  // show Transcribe/History tabs (if a model is downloaded)
+    val showTranscription: Boolean = true,  // capture live captions and show the Transcribe tab
     val allowBackground: Boolean = true,     // keep streaming when the app is closed
     val useBuiltInMicOnly: Boolean = true,   // phone mic by default: a headset mic sits at the wearer, not the talker
     val inputDeviceId: Int = -1,             // AudioDeviceInfo id for the mic; -1 = automatic
