@@ -39,7 +39,9 @@ list(APPEND ENHANCE_SRCS
 )
 # The 75 MB model table file doesn't benefit from optimisation; -O0 keeps the
 # compiler fast and low-memory. (NEON is auto-used on arm64; no x86 RTCD.)
-set_source_files_properties(${RNNOISE_DIR}/src/rnnoise_data.c PROPERTIES COMPILE_OPTIONS "-O0")
+# Use the quantized matrices where available. Float-only layers are still included.
+set_source_files_properties(${RNNOISE_DIR}/src/rnnoise_data.c PROPERTIES
+    COMPILE_OPTIONS "-O0" COMPILE_DEFINITIONS DISABLE_DEBUG_FLOAT)
 
 add_library(hark SHARED
     hark_audio_engine.cpp

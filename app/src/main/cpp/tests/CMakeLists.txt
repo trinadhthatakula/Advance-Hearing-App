@@ -24,7 +24,9 @@ add_executable(dsp_offline_test
     ${RNNOISE_DIR}/src/rnnoise_data.c
     ${RNNOISE_DIR}/src/rnnoise_tables.c
 )
-set_source_files_properties(${RNNOISE_DIR}/src/rnnoise_data.c PROPERTIES COMPILE_OPTIONS "-O0")
+# Exercise the same quantized RNNoise matrices as the app.
+set_source_files_properties(${RNNOISE_DIR}/src/rnnoise_data.c PROPERTIES
+    COMPILE_OPTIONS "-O0" COMPILE_DEFINITIONS DISABLE_DEBUG_FLOAT)
 
 target_include_directories(dsp_offline_test PRIVATE
     ${CPP_DIR}/enhance ${RNNOISE_DIR}/include ${RNNOISE_DIR}/src)
