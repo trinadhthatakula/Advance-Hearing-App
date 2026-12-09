@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Refresh the CPU-only whisper.cpp and RNNoise sources used by the Android build."""
+"""Refresh the Oboe, CPU-only whisper.cpp and RNNoise sources used by the Android build."""
 
 import argparse
 import hashlib
@@ -17,21 +17,21 @@ NATIVE = ROOT / "app/src/main/cpp"
 PATCHES = ROOT / "tools/patches"
 
 
-def revision(repo, release):
+def revision(repo, tag_prefix):
     remote = f"https://github.com/{repo}.git"
-    if not release:
+    if tag_prefix is None:
         line = subprocess.check_output(["git", "ls-remote", remote, "HEAD"], text=True)
         return "HEAD", line.split()[0]
     lines = subprocess.check_output(["git", "ls-remote", "--tags", remote], text=True)
     tags = {}
     for line in lines.splitlines():
         sha, ref = line.split()
-        match = re.fullmatch(r"refs/tags/v(\d+(?:\.\d+)+)(\^\{\})?", ref)
+        match = re.fullmatch(r"refs/tags/" + re.escape(tag_prefix) + r"(\d+(?:\.\d+)+)(\^\{\})?", ref)
         if match:
             # Annotated tags have a second, peeled commit reference.
             tags[match[1]] = sha
     version = max(tags, key=lambda v: tuple(map(int, v.split("."))))
-    return "v" + version, tags[version]
+    return tag_prefix + version, tags[version]
 
 
 def fetch_archive(url, archive):
@@ -65,6 +65,11 @@ def whisper_file(path):
             or path.parts[:3] == ("ggml", "src", "ggml-cpu"))
 
 
+def oboe_file(path):
+    return (str(path) in {"CMakeLists.txt", "LICENSE", "MODULE_LICENSE_APACHE2", "NOTICE"}
+            or path.parts[0] in {"src", "include"})
+
+
 def rnnoise_file(path):
     sources = {"denoise.c", "rnn.c", "pitch.c", "kiss_fft.c", "celt_lpc.c", "nnet.c",
                "nnet_default.c", "parse_lpcnet_weights.c", "rnnoise_tables.c"}
@@ -96,8 +101,8 @@ def apply_vendor_patch(stage, patch):
     subprocess.run([*cmd, str(patch)], cwd=ROOT, check=True)
 
 
-def update(repo, dest, release, dry_run):
-    tag, commit = revision(repo, release)
+def update(repo, dest, tag_prefix, keep, dry_run):
+    tag, commit = revision(repo, tag_prefix)
     if not re.fullmatch(r"[0-9a-f]{40}", commit):
         raise ValueError(f"Invalid commit for {repo}")
     marker = f"https://github.com/{repo}\n{tag} {commit}\n"
@@ -123,15 +128,18 @@ def update(repo, dest, release, dry_run):
         stage = work / "new"
         archive = work / "source.tar.gz"
         fetch_archive(f"https://codeload.github.com/{repo}/tar.gz/{commit}", archive)
-        copy_archive(archive, stage, whisper_file if release else rnnoise_file)
-        if release:
+        copy_archive(archive, stage, keep)
+        if repo == "ggml-org/whisper.cpp":
             for name in ("LICENSE", "src/whisper.cpp", "ggml/src/ggml-cpu/CMakeLists.txt"):
                 if not (stage / name).is_file():
                     raise ValueError(f"Missing whisper.cpp source {name}")
             apply_vendor_patch(stage, PATCHES / "whisper-ggml-index-arithmetic.patch")
-        else:
+        elif repo == "xiph/rnnoise":
             model_data(stage, work / "model.tar.gz")
             apply_vendor_patch(stage, PATCHES / "rnnoise-weight-sizes.patch")
+        elif not all((stage / name).is_file() for name in
+                     ("LICENSE", "CMakeLists.txt", "include/oboe/Oboe.h", "src/common/AudioStream.cpp")):
+            raise ValueError("Incomplete Oboe source archive")
         (stage / "UPSTREAM").write_text(marker)
         backup = work / "previous"
         if dest.exists():
@@ -149,8 +157,9 @@ if __name__ == "__main__":
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
     try:
-        update("ggml-org/whisper.cpp", NATIVE / "whisper", True, args.dry_run)
+        update("google/oboe", NATIVE / "oboe", "", oboe_file, args.dry_run)
+        update("ggml-org/whisper.cpp", NATIVE / "whisper", "v", whisper_file, args.dry_run)
         # The original app already uses post-v0.2 RNNoise fixes and its matching model.
-        update("xiph/rnnoise", NATIVE / "enhance/rnnoise", False, args.dry_run)
+        update("xiph/rnnoise", NATIVE / "enhance/rnnoise", None, rnnoise_file, args.dry_run)
     except (ValueError, OSError, subprocess.CalledProcessError, tarfile.TarError) as err:
         sys.exit(f"Native update failed: {err}")

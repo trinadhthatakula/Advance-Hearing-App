@@ -113,6 +113,10 @@ Wireless ADB (no cable): on the phone enable **Developer options → Wireless de
 
 ## 6. Native build size
 
+The app links Oboe and the NDK C++ runtime statically into `libhark.so` for each ABI.
+The Oboe release and commit are recorded in [oboe/UPSTREAM](../app/src/main/cpp/oboe/UPSTREAM).
+`update_dependencies.py` checks for new Oboe releases through the native source updater.
+
 `app/src/main/cpp/enhance/rnnoise/src/rnnoise_data.c` contains the neural noise-suppression
 model. The first build compiles this 75 MB source file at `-O0` once per ABI. Subsequent
 builds reuse the compiled objects until the model or native build configuration changes.

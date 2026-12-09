@@ -56,7 +56,7 @@ configure<ApplicationExtension> {
         
         externalNativeBuild {
             cmake {
-                arguments("-DANDROID_STL=c++_shared")
+                arguments("-DANDROID_STL=c++_static")
             }
         }
     }
@@ -115,7 +115,6 @@ configure<ApplicationExtension> {
         viewBinding = false
         compose = true
         buildConfig = true
-        prefab = true // Needed for Oboe
     }
 
     externalNativeBuild {
@@ -178,9 +177,6 @@ dependencies {
     // Networking
     implementation(libs.okhttp)
     
-    // Oboe
-    implementation(libs.oboe)
-
     testImplementation(libs.junit)
     testImplementation(libs.turbine)
     testImplementation(libs.mockito.kotlin)
