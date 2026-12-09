@@ -2,8 +2,6 @@
 #include <string>
 #include <vector>
 #include <android/log.h>
-#include <sys/stat.h>
-#include <fstream>
 #include <mutex>
 #include <atomic>
 #include <cmath>
@@ -23,7 +21,6 @@ Java_com_thivyanstudios_hark_audio_AudioEngine_nativeSetInferenceInterrupted(JNI
 
 static std::mutex g_whisper_mutex;
 static struct whisper_context * g_whisper_ctx = nullptr;
-static std::vector<char> g_model_buffer;
 
 // Custom log callback to pipe Whisper logs to Logcat
 void whisper_log_callback(enum ggml_log_level level, const char * text, void * user_data) {
@@ -41,41 +38,21 @@ Java_com_thivyanstudios_hark_audio_AudioEngine_nativeInitWhisper(JNIEnv *env, jo
         LOGI("Re-initializing Whisper: Freeing existing context");
         whisper_free(g_whisper_ctx);
         g_whisper_ctx = nullptr;
-        g_model_buffer.clear();
     }
 
     whisper_log_set(whisper_log_callback, nullptr);
 
+    if (model_path == nullptr) return JNI_FALSE;
     const char * path = env->GetStringUTFChars(model_path, nullptr);
+    if (path == nullptr) return JNI_FALSE;
     LOGI("Loading Whisper model: %s", path);
 
-    std::ifstream file(path, std::ios::binary | std::ios::ate);
-    if (!file.is_open()) {
-        LOGE("Failed to open model file");
-        env->ReleaseStringUTFChars(model_path, path);
-        return JNI_FALSE;
-    }
-
-    std::streamsize size = file.tellg();
-    file.seekg(0, std::ios::beg);
-
-    g_model_buffer.resize(size);
-    if (!file.read(g_model_buffer.data(), size)) {
-        LOGE("Failed to read model file into buffer");
-        g_model_buffer.clear();
-        env->ReleaseStringUTFChars(model_path, path);
-        return JNI_FALSE;
-    }
+    whisper_context_params cparams = whisper_context_default_params();
+    g_whisper_ctx = whisper_init_from_file_with_params(path, cparams);
     env->ReleaseStringUTFChars(model_path, path);
 
-    LOGI("Model buffer size: %lld bytes. Initializing context...", (long long)size);
-
-    whisper_context_params cparams = whisper_context_default_params();
-    g_whisper_ctx = whisper_init_from_buffer_with_params(g_model_buffer.data(), g_model_buffer.size(), cparams);
-
     if (g_whisper_ctx == nullptr) {
-        LOGE("Failed to initialize Whisper context from buffer");
-        g_model_buffer.clear();
+        LOGE("Failed to initialize Whisper context from file");
         return JNI_FALSE;
     }
 
@@ -227,7 +204,6 @@ Java_com_thivyanstudios_hark_audio_AudioEngine_nativeReleaseWhisper(JNIEnv *env,
     if (g_whisper_ctx != nullptr) {
         whisper_free(g_whisper_ctx);
         g_whisper_ctx = nullptr;
-        g_model_buffer.clear();
-        LOGI("Whisper context and buffer released");
+        LOGI("Whisper context released");
     }
 }

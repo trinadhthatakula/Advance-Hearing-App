@@ -8,8 +8,6 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -48,6 +46,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.thivyanstudios.hark.data.model.SoundScene
 import com.thivyanstudios.hark.ui.screens.BottomNavBar
 import com.thivyanstudios.hark.ui.screens.HistoryScreen
 import com.thivyanstudios.hark.ui.screens.HomeScreen
@@ -171,6 +170,12 @@ fun HarkAppContent(
                         navigationClearance = navigationClearance,
                         isStreaming = uiState.isStreaming,
                         onStreamButtonClick = onToggleStreaming,
+                        boostGainDb = uiState.boostGainDb,
+                        onBoostChange = mainViewModel::setBoostGain,
+                        selectedScene = SoundScene.matching(
+                            uiState.noiseSuppressionLevel, uiState.dynamicsLevel, uiState.ownVoiceLevel, uiState.proximityFocus
+                        ),
+                        onSceneChange = mainViewModel::setSoundScene,
                         hapticFeedbackEnabled = uiState.hapticFeedbackEnabled,
                         captionStatus = uiState.captionStatus,
                         captionsOnly = uiState.transcriptModeEnabled,
@@ -187,10 +192,11 @@ fun HarkAppContent(
                                 1 -> mainViewModel.exportRecording(recordings.single())
                                 else -> takes = recordings
                             }
+                        },
+                        devicePicker = {
+                            AudioDeviceGroup("Sound routing", settingsState) { settingsOverlay = it }
                         }
                     ) {
-                        AudioDeviceGroup("Sound routing", settingsState) { settingsOverlay = it }
-                        Spacer(Modifier.height(16.dp))
                         StreamAudioControls(
                             state = uiState,
                             onDeviceVolume = mainViewModel::setDeviceVolume,

@@ -5,6 +5,7 @@ import androidx.annotation.RequiresPermission
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.thivyanstudios.hark.audio.AudioEngine
+import com.thivyanstudios.hark.data.model.SoundScene
 import com.thivyanstudios.hark.data.UserPreferencesRepository
 import com.thivyanstudios.hark.service.AudioServiceManager
 import com.thivyanstudios.hark.ui.MainUiState
@@ -125,6 +126,10 @@ class MainViewModel @Inject constructor(
     /** Live "Boost" control (microphone gain in dB). Persisted; the service applies it to the engine. */
     fun setBoostGain(db: Float) {
         viewModelScope.launch { userPreferencesRepository.setMicrophoneGain(db) }
+    }
+
+    fun setSoundScene(scene: SoundScene) {
+        viewModelScope.launch { userPreferencesRepository.setSoundScene(scene) }
     }
 
     /** Live per-ear balance: -1 = full left, 0 = centre, +1 = full right. */

@@ -56,7 +56,7 @@ configure<ApplicationExtension> {
         
         externalNativeBuild {
             cmake {
-                arguments("-DANDROID_STL=c++_shared")
+                arguments("-DANDROID_STL=c++_static")
             }
         }
     }
@@ -115,7 +115,6 @@ configure<ApplicationExtension> {
         viewBinding = false
         compose = true
         buildConfig = true
-        prefab = true // Needed for Oboe
     }
 
     externalNativeBuild {
@@ -137,10 +136,10 @@ configurations.matching { it.name.startsWith("hiltAnnotationProcessor") }.config
 
 dependencies {
     implementation(libs.androidx.core.ktx)
-    // AppCompat is needed for Theme.Material3.DayNight.NoActionBar
-    implementation(libs.androidx.appcompat)
-    // Material is needed for Material3 themes in XML
-    implementation(libs.material)
+    constraints {
+        // Keep the resource helpers used by the AndroidX splash screen at our current version.
+        implementation(libs.androidx.appcompat.resources)
+    }
     
     // Lifecycle
     implementation(libs.androidx.lifecycle.runtime.ktx)
@@ -178,9 +177,6 @@ dependencies {
     // Networking
     implementation(libs.okhttp)
     
-    // Oboe
-    implementation(libs.oboe)
-
     testImplementation(libs.junit)
     testImplementation(libs.turbine)
     testImplementation(libs.mockito.kotlin)

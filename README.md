@@ -410,3 +410,4 @@ For development setup and pull requests, see the [contribution guide](CONTRIBUTI
 Based on [HARK](https://github.com/thivyan-studios/hark-app) by Thivyan Pillay (Thivyan Studios). BSD 3-Clause — see [LICENSE](LICENSE). Bundled: [RNNoise](https://github.com/xiph/rnnoise) — its licence is in
 [`app/src/main/cpp/enhance/rnnoise/COPYING`](app/src/main/cpp/enhance/rnnoise/COPYING) — and
 [whisper.cpp](https://github.com/ggml-org/whisper.cpp) / ggml, distributed under the [vendored MIT licence](app/src/main/cpp/whisper/LICENSE).
+The engine also bundles Google’s Oboe under the [Apache 2.0 licence](app/src/main/cpp/oboe/LICENSE).
