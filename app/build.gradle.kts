@@ -137,10 +137,10 @@ configurations.matching { it.name.startsWith("hiltAnnotationProcessor") }.config
 
 dependencies {
     implementation(libs.androidx.core.ktx)
-    // AppCompat is needed for Theme.Material3.DayNight.NoActionBar
-    implementation(libs.androidx.appcompat)
-    // Material is needed for Material3 themes in XML
-    implementation(libs.material)
+    constraints {
+        // Keep the resource helpers used by the AndroidX splash screen at our current version.
+        implementation(libs.androidx.appcompat.resources)
+    }
     
     // Lifecycle
     implementation(libs.androidx.lifecycle.runtime.ktx)

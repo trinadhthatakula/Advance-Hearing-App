@@ -6,6 +6,7 @@ import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -15,9 +16,13 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.thivyanstudios.hark.service.AudioServiceManager
+import com.thivyanstudios.hark.ui.MicrophonePermissionDialog
 import com.thivyanstudios.hark.ui.HarkAppContent
 import com.thivyanstudios.hark.ui.theme.HarkTheme
 import com.thivyanstudios.hark.ui.viewmodel.MainViewModel
@@ -28,7 +33,6 @@ import android.content.pm.PackageManager
 import androidx.core.net.toUri
 import androidx.core.content.edit
 import android.provider.Settings
-import android.app.AlertDialog
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 
@@ -41,17 +45,6 @@ class MainActivity : ComponentActivity() {
     private val settingsViewModel: SettingsViewModel by viewModels()
 
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
-    private val microphonePermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) startListening() else {
-            AlertDialog.Builder(this)
-                .setMessage("Allow microphone access to start listening.")
-                .setPositiveButton("App settings") { _, _ ->
-                    startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:$packageName".toUri()))
-                }
-                .setNegativeButton(android.R.string.cancel, null)
-                .show()
-        }
-    }
 
     override fun onStart() {
         super.onStart()
@@ -86,6 +79,11 @@ class MainActivity : ComponentActivity() {
             val uiState by mainViewModel.uiState.collectAsStateWithLifecycle()
             val snackbarHostState = remember { SnackbarHostState() }
 
+            var showMicrophoneDialog by rememberSaveable { mutableStateOf(false) }
+            val microphonePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+                if (granted) startListening() else showMicrophoneDialog = true
+            }
+
             LaunchedEffect(true) {
                 mainViewModel.snackbarEvents.collect { message ->
                     // Only show snackbar if there isn't one already showing
@@ -109,10 +107,25 @@ class MainActivity : ComponentActivity() {
                     snackbarHostState = snackbarHostState,
                     mainViewModel = mainViewModel,
                     settingsViewModel = settingsViewModel,
-                    onToggleStreaming = { toggleStreaming() },
+                    onToggleStreaming = {
+                        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                            startListening()
+                        } else {
+                            microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
+                        }
+                    },
                     onClearTranscription = { mainViewModel.clearTranscription() },
                     onShareTranscription = { text -> shareTranscription(text) }
                 )
+                if (showMicrophoneDialog) {
+                    MicrophonePermissionDialog(
+                        onDismiss = { showMicrophoneDialog = false },
+                        onOpenSettings = {
+                            showMicrophoneDialog = false
+                            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:$packageName".toUri()))
+                        }
+                    )
+                }
             }
         }
 
@@ -128,15 +141,6 @@ class MainActivity : ComponentActivity() {
 
         val shareIntent = Intent.createChooser(sendIntent, getString(R.string.share_transcription_title))
         startActivity(shareIntent)
-    }
-
-    private fun toggleStreaming() {
-        HarkLog.i("MainActivity", "Toggle streaming button clicked")
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-            startListening()
-        } else {
-            microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
-        }
     }
 
     @SuppressLint("MissingPermission")

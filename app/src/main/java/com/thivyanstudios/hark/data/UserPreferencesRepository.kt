@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.floatPreferencesKey
+import com.thivyanstudios.hark.data.model.SoundScene
 import com.thivyanstudios.hark.data.model.UserPreferences
 import com.thivyanstudios.hark.di.IoDispatcher
 import com.thivyanstudios.hark.util.Constants
@@ -130,6 +131,13 @@ class UserPreferencesRepository @Inject constructor(
         it[PreferenceKeys.OWN_VOICE_LEVEL] = 0.5f
         it[PreferenceKeys.EXTRA_LOUDNESS] = 0f
         it[PreferenceKeys.PROXIMITY_FOCUS] = 0.5f
+    }
+
+    suspend fun setSoundScene(scene: SoundScene) = update {
+        it[PreferenceKeys.NOISE_SUPPRESSION_LEVEL] = scene.noiseSuppression
+        it[PreferenceKeys.DYNAMICS_LEVEL] = scene.compression
+        it[PreferenceKeys.OWN_VOICE_LEVEL] = scene.ownVoice
+        it[PreferenceKeys.PROXIMITY_FOCUS] = scene.micFocus
     }
 
     suspend fun setNoiseSuppressionLevel(level: Float) = update {

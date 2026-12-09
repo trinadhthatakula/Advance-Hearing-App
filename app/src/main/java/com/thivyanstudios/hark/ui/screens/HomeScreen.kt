@@ -1,15 +1,11 @@
 package com.thivyanstudios.hark.ui.screens
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -22,24 +18,27 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.res.stringResource
+import com.thivyanstudios.hark.data.model.SoundScene
 import com.thivyanstudios.hark.R
 import com.thivyanstudios.hark.audio.model.LatencyClass
 import com.thivyanstudios.hark.audio.model.OutputRoute
 import com.thivyanstudios.hark.ui.theme.HarkText
-import com.thivyanstudios.hark.ui.theme.SquishyBox
 import com.thivyanstudios.hark.service.CaptionStatus
 
 @Composable
 fun HomeScreen(
     isStreaming: Boolean,
     onStreamButtonClick: () -> Unit,
+    boostGainDb: Float,
+    onBoostChange: (Float) -> Unit,
+    selectedScene: SoundScene?,
+    onSceneChange: (SoundScene) -> Unit,
     hapticFeedbackEnabled: Boolean,
     captionStatus: CaptionStatus,
     captionsOnly: Boolean,
@@ -51,35 +50,9 @@ fun HomeScreen(
     onToggleRecording: () -> Unit = {},
     onExportRecording: () -> Unit = {},
     navigationClearance: Dp = 0.dp,
-    audioPanels: @Composable () -> Unit,
+    devicePicker: @Composable () -> Unit,
+    tuningControls: @Composable () -> Unit,
 ) {
-    val infiniteTransition = rememberInfiniteTransition(label = "PulseTransition")
-    
-    // Base pulse animation
-    val basePulseScale by infiniteTransition.animateFloat(
-        initialValue = 1f,
-        targetValue = 1.2f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(2000, easing = LinearOutSlowInEasing),
-            repeatMode = RepeatMode.Restart
-        ), label = "BasePulseScale"
-    )
-    
-    val pulseAlpha by infiniteTransition.animateFloat(
-        initialValue = 0.5f,
-        targetValue = 0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(2000, easing = LinearOutSlowInEasing),
-            repeatMode = RepeatMode.Restart
-        ), label = "PulseAlpha"
-    )
-
-    val buttonColor by animateColorAsState(
-        targetValue = if (isStreaming) Color(0xFF4CAF50) else Color(0xFFF44336),
-        animationSpec = spring(stiffness = Spring.StiffnessLow),
-        label = "ButtonColor"
-    )
-
     val scrollState = rememberScrollState()
 
     Box(
@@ -94,7 +67,8 @@ fun HomeScreen(
                 .padding(horizontal = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Spacer(modifier = Modifier.height(72.dp))
+            Spacer(Modifier.windowInsetsTopHeight(WindowInsets.safeDrawing))
+            Spacer(Modifier.height(16.dp))
 
             // Status
             HarkText(
@@ -105,58 +79,25 @@ fun HomeScreen(
                     color = if (isStreaming) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             )
-            Spacer(modifier = Modifier.height(8.dp))
-            HarkText(
-                text = if (isStreaming) "Tap to stop" else "Tap the mic to start",
-                style = MaterialTheme.typography.bodyMedium.copy(
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            )
             if (isStreaming || currentOutput.isConnected) {
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(Modifier.height(8.dp))
                 OutputRouteBadge(currentOutput, isStreaming, captionsOnly)
             }
 
-            Spacer(modifier = Modifier.height(32.dp))
-
-            // Mic button + pulsing rings
-            Box(contentAlignment = Alignment.Center) {
-                if (isStreaming) {
-                    repeat(3) { index ->
-                        Box(
-                            modifier = Modifier
-                                .size(120.dp)
-                                .graphicsLayer {
-                                    val finalScale = basePulseScale + (index * 0.15f)
-                                    scaleX = finalScale
-                                    scaleY = finalScale
-                                    alpha = pulseAlpha / (index + 1)
-                                }
-                                .background(buttonColor.copy(alpha = 0.4f), CircleShape)
-                                .border(1.dp, buttonColor, CircleShape)
-                        )
-                    }
-                }
-                SquishyBox(
-                    onClick = onStreamButtonClick,
-                    modifier = Modifier.size(140.dp),
-                    backgroundColor = buttonColor,
-                    enabled = true,
-                    hapticFeedbackEnabled = hapticFeedbackEnabled
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Image(
-                            painter = if (isStreaming) painterResource(id = R.drawable.ic_mic_on)
-                                      else painterResource(id = R.drawable.ic_mic_off),
-                            contentDescription = if (isStreaming) "Stop listening" else "Start listening",
-                            modifier = Modifier.size(72.dp)
-                        )
-                    }
-                }
-            }
+            Spacer(Modifier.height(12.dp))
+            LoudnessDial(
+                boostGainDb = boostGainDb,
+                isStreaming = isStreaming,
+                haptics = hapticFeedbackEnabled,
+                onBoostChange = onBoostChange,
+                onToggle = onStreamButtonClick,
+                modifier = Modifier.size(204.dp),
+            )
+            Text(
+                stringResource(R.string.dial_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
 
             if (isStreaming && captionStatus != CaptionStatus.Idle) {
                 Spacer(modifier = Modifier.height(12.dp))
@@ -205,6 +146,11 @@ fun HomeScreen(
                 )
             }
 
+            Spacer(Modifier.height(16.dp))
+            devicePicker()
+            Spacer(Modifier.height(12.dp))
+            SoundScenePicker(selectedScene, hapticFeedbackEnabled, onSceneChange)
+
             // Diagnostic recording: capture raw mic + processed output to WAV, then export.
             Spacer(modifier = Modifier.height(16.dp))
             Row(
@@ -243,9 +189,8 @@ fun HomeScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(28.dp))
-
-            audioPanels()
+            Spacer(Modifier.height(16.dp))
+            tuningControls()
 
             Spacer(modifier = Modifier.height(navigationClearance + 24.dp))
         }

@@ -29,6 +29,19 @@
     <string name="transcribe_mic_off">Turn on microphone to transcribe</string>
 
     <!-- Home Screen -->
+    <string name="dial_label">Boost</string>
+    <string name="dial_gain">+%1$d dB</string>
+    <string name="dial_hint">Drag the ring to adjust boost</string>
+    <string name="dial_listen">Tap to listen</string>
+    <string name="dial_stop">Tap to stop</string>
+    <string name="sound_scene">Sound scene</string>
+    <string name="custom_scene">Sound scene · Custom</string>
+    <string name="scene_talk">Talk</string>
+    <string name="scene_tv">TV</string>
+    <string name="scene_outdoors">Outdoors</string>
+    <string name="scene_quiet">Quiet</string>
+    <string name="microphone_permission_message">Allow microphone access to start listening.</string>
+    <string name="open_app_settings">App settings</string>
 
     <!-- Service Notification -->
     <string name="notification_channel_name">Advance Hearing Audio Streaming</string>
